@@ -1,0 +1,143 @@
+/** Shared tuning values for APEX RUSH. */
+
+export const FIXED_DT = 1 / 60
+
+export const CAR = {
+  mass: 980,
+  /** Moment of inertia about the vertical axis (kg m^2). */
+  yawInertia: 1350,
+  chassisHalf: { x: 0.84, y: 0.22, z: 1.85 },
+  wheelRadius: 0.33,
+  suspensionRest: 0.22,
+  wheelConnY: 0.06,
+  /** Wheel positions in chassis space. Index 0..3 = FL, FR, RL, RR. */
+  wheels: [
+    { x: -0.78, z: 1.22, front: true },
+    { x: 0.78, z: 1.22, front: true },
+    { x: -0.78, z: -1.18, front: false },
+    { x: 0.78, z: -1.18, front: false },
+  ],
+  spawnHeight: 0.62,
+  maxEngineForce: 3200,
+  maxSpeed: 56,
+  reverseForce: 1600,
+  maxReverseSpeed: 14,
+  brakeForce: 85,
+  /** Rear brake value while the handbrake is held. */
+  handbrakeBrake: 5,
+  /** Rear tire grip while drifting. */
+  handbrakeSlip: 0.8,
+  frictionSlip: 2.4,
+  /** Lateral grip damping (1/s). Lower values slide more. */
+  grip: 2.4,
+  handbrakeGrip: 0.15,
+  yawDamp: 2.2,
+  handbrakeYawDamp: 0.4,
+  /** Slip angle limit while drifting (radians) and the gain above it. */
+  driftLimitSlip: 0.5,
+  driftLimitGain: 25,
+  maxSteer: 0.55,
+  steerSpeedFactor: 0.07,
+  steerRate: 9.5,
+  steerReturnRate: 14,
+  suspension: {
+    stiffness: 42,
+    compression: 2.4,
+    relaxation: 3.0,
+    maxForce: 30000,
+    maxTravel: 0.2,
+  },
+} as const
+
+export const PALETTE = {
+  paint: 0x156b51,
+  paintDark: 0x0a382c,
+  cream: 0xf1e7d3,
+  carbon: 0x111417,
+  bronze: 0xc59a63,
+  caliper: 0xd8342a,
+  glass: 0x0a1317,
+  tire: 0x121316,
+  chrome: 0xb9bec4,
+  fog: 0xe3a273,
+  skyTop: 0x1d3a68,
+  skyHorizon: 0xf2a56b,
+  sun: 0xffd7a3,
+} as const
+
+/** Direction from the scene toward the sun (normalized). */
+export const SUN_DIRECTION = { x: -0.62, y: 0.36, z: 0.5 }
+
+export interface CameraMode {
+  name: string
+  /** Rigid bumper/hood view instead of a chase view. */
+  hood: boolean
+  /** Base distance behind the car (chase modes). */
+  distance: number
+  /** Extra distance at top speed. */
+  extraDistance: number
+  /** Base height above the car origin (chase modes). */
+  height: number
+  /** Extra height at top speed. */
+  extraHeight: number
+  /** Look-ahead distance at low speed. */
+  lookAhead: number
+  /** Extra look-ahead distance at top speed. */
+  extraLookAhead: number
+  fov: number
+  maxFov: number
+  /** Sideways shift toward the steering direction. */
+  lateral: number
+}
+
+/** Camera presets. The camera action cycles through them. */
+export const CAMERA_MODES: CameraMode[] = [
+  {
+    name: 'CHASE',
+    hood: false,
+    distance: 6.1,
+    extraDistance: 1.5,
+    height: 2.25,
+    extraHeight: 0.35,
+    lookAhead: 2.4,
+    extraLookAhead: 2.8,
+    fov: 58,
+    maxFov: 70,
+    lateral: 0.3,
+  },
+  {
+    name: 'FAR CHASE',
+    hood: false,
+    distance: 9.0,
+    extraDistance: 1.8,
+    height: 3.2,
+    extraHeight: 0.5,
+    lookAhead: 3.0,
+    extraLookAhead: 3.0,
+    fov: 56,
+    maxFov: 68,
+    lateral: 0.3,
+  },
+  {
+    name: 'HOOD',
+    hood: true,
+    distance: 0.78,
+    extraDistance: 0,
+    height: 0.44,
+    extraHeight: 0,
+    lookAhead: 18,
+    extraLookAhead: 0,
+    fov: 68,
+    maxFov: 79,
+    lateral: 0,
+  },
+]
+
+/** HUD placeholders for future race features. */
+export const RACE = {
+  /** Current race position and field size (no opponents yet). */
+  position: 1,
+  fieldSize: 1,
+  /** Nitro starts full; it is a visual placeholder in this prototype. */
+  nitro: 1,
+} as const
