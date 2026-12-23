@@ -24,18 +24,50 @@ export const CAR = {
   maxReverseSpeed: 14,
   brakeForce: 85,
   /** Rear brake value while the handbrake is held. */
-  handbrakeBrake: 5,
-  /** Rear tire grip while drifting. */
-  handbrakeSlip: 0.8,
-  frictionSlip: 2.4,
-  /** Lateral grip damping (1/s). Lower values slide more. */
-  grip: 2.4,
-  handbrakeGrip: 0.15,
-  yawDamp: 2.2,
-  handbrakeYawDamp: 0.4,
-  /** Slip angle limit while drifting (radians) and the gain above it. */
+  handbrakeBrake: 3,
+  /** Base tyre friction passed to the Rapier wheel controller. */
+  frontFrictionSlip: 2.35,
+  rearFrictionSlip: 2.24,
+  /** Lateral grip damping per axle at small slip (1/s). */
+  frontGrip: 0.8,
+  rearGrip: 0.76,
+  /** Peak lateral force per axle (g), before cornering and load losses. */
+  gripPeakForceFront: 0.52,
+  gripPeakForceRear: 0.5,
+  /** Slip at peak grip (tan of slip angle), falloff distance and minimum grip fraction. */
+  gripPeakSlip: 0.15,
+  gripFalloffSlip: 0.36,
+  gripFalloff: 0.45,
+  /** Rear grip during handbrake use, and how fast rear grip returns (1/s). */
+  handbrakeGripScale: 0.62,
+  gripRecoverRate: 4.5,
+  /** High-speed front grip loss and throttle-induced rear grip loss (fractions). */
+  frontSpeedGripLoss: 0.07,
+  powerOversteer: 0.36,
+  /** How much of the throttle oversteer fades at high speed (0..1). */
+  powerHighSpeedFade: 0.78,
+  /** Axle load shift under braking/acceleration, and cornering load grip loss. */
+  loadTransfer: 0.08,
+  lateralLoadLoss: 0.08,
+  /** Target yaw rate at full steering (rad/s), at low and high speed. */
+  yawRateLow: 0.82,
+  yawRateHigh: 0.44,
+  yawRateGain: 15.0,
+  /** Extra yaw rate allowed while drifting, and how fast that allowance fades (1/s). */
+  driftYawBoost: 0.32,
+  driftHoldDecay: 1.25,
+  /** Yaw rate ceiling (rad/s) at low and high speed. */
+  maxYawRateLow: 0.9,
+  maxYawRateHigh: 0.52,
+  /** Target body slip (rad) at full steering: normal, plus handbrake and throttle hold. */
+  slipNormal: 0.05,
+  slipDrift: 0.25,
+  slipThrottle: 0.08,
+  /** Yaw rate response to slip error (rad/s per rad). */
+  slipGain: 4.0,
+  /** Hard spin limiter above this slip angle (rad). */
   driftLimitSlip: 0.5,
-  driftLimitGain: 25,
+  driftLimitGain: 16,
   maxSteer: 0.55,
   steerSpeedFactor: 0.07,
   steerRate: 9.5,
@@ -141,3 +173,4 @@ export const RACE = {
   /** Nitro starts full; it is a visual placeholder in this prototype. */
   nitro: 1,
 } as const
+

@@ -1,24 +1,48 @@
 import * as THREE from 'three'
 import { CAMERA_MODES, CAR } from './config'
 import type { Vehicle } from './Vehicle'
-import { clamp, lerpAngle, smooth } from './utils'
+import { clamp, lerp, lerpAngle, smooth } from './utils'
 
 /** Returns the free distance along a ray before an obstacle (or maxDist). */
 export type ObstacleQuery = (from: THREE.Vector3, dir: THREE.Vector3, maxDist: number) => number
 
-/** Third-person chase camera with camera presets, drift look and obstacle avoidance. */
+const TAU = Math.PI * 2
+
+/** Shortest signed angle from a to b, in (-PI, PI]. */
+function angleDelta(a: number, b: number): number {
+  let d = (b - a) % TAU
+  if (d > Math.PI) d -= TAU
+  else if (d < -Math.PI) d += TAU
+  return d
+}
+
+/**
+ * Third-person chase camera.
+ *
+ * The rig is attached to the car (no world-space position lag), follows a
+ * smoothed orbit heading with a limited turn rate, blends toward the travel
+ * direction in a slide, and pulls in smoothly when scenery blocks the view.
+ */
 export class ChaseCamera {
   private readonly camera: THREE.PerspectiveCamera
   private modeIndex = 0
   private yaw = 0
+  private yawRate = 0
+  private readonly anchor = new THREE.Vector3()
   private readonly pos = new THREE.Vector3()
   private readonly look = new THREE.Vector3()
   private readonly hoodPos = new THREE.Vector3()
   private readonly hoodLook = new THREE.Vector3()
   private readonly tmpFrom = new THREE.Vector3()
   private readonly tmpDir = new THREE.Vector3()
+  private dist = 0
+  private height = 0
+  private lookAhead = 0
+  private lateral = 0
+  private steerVis = 0
+  private clearance = 1
+  private overhead = 0
   private fov: number
-  private shakeT = 0
   private cut = false
   private obstacleQuery: ObstacleQuery | null = null
 
@@ -47,140 +71,180 @@ export class ChaseCamera {
     return clamp((0.95 - this.camera.aspect) * 3.4, 0, 2.4)
   }
 
+  /** Place the camera immediately behind the car (used on spawn and reset). */
   snap(vehicle: Vehicle, yaw: number): void {
-    const mode = CAMERA_MODES[this.modeIndex]
-    this.yaw = yaw
-    const dirX = Math.sin(yaw)
-    const dirZ = Math.cos(yaw)
-    const boost = mode.hood ? 0 : this.aspectBoost()
-    this.pos.set(
-      vehicle.position.x - dirX * (mode.distance + boost),
-      vehicle.position.y + mode.height + boost * 0.12,
-      vehicle.position.z - dirZ * (mode.distance + boost),
-    )
-    this.look.set(
-      vehicle.position.x + dirX * mode.lookAhead,
-      vehicle.position.y + 1.0,
-      vehicle.position.z + dirZ * mode.lookAhead,
-    )
-    this.fov = mode.fov
-    this.camera.fov = this.fov
-    this.camera.updateProjectionMatrix()
-    this.camera.position.copy(this.pos)
-    this.camera.lookAt(this.look)
+    this.place(0, vehicle, true, yaw)
   }
 
   update(dt: number, vehicle: Vehicle): void {
+    this.place(dt, vehicle, this.cut)
+    this.cut = false
+  }
+
+  /** Subtle FOV change for acceleration and braking, on top of the speed stretch. */
+  private fovKick(vehicle: Vehicle): number {
+    if (vehicle.braking && vehicle.forwardSpeed > 2) return -1.4
+    return clamp(vehicle.longAccel, 0, 8) * 0.22
+  }
+
+  private placeHood(dt: number, vehicle: Vehicle, snap: boolean): void {
     const mode = CAMERA_MODES[this.modeIndex]
     const speed = Math.max(0, vehicle.forwardSpeed)
     const ratio = clamp(speed / CAR.maxSpeed, 0, 1)
+    const q = vehicle.quaternion
+    this.hoodPos.set(0, mode.height, mode.distance).applyQuaternion(q).add(vehicle.position)
+    this.hoodPos.y = Math.max(this.hoodPos.y, 0.56)
+    this.camera.position.copy(this.hoodPos)
+    this.hoodLook.set(0, 0.3, mode.lookAhead).applyQuaternion(q).add(vehicle.position)
+    this.camera.lookAt(this.hoodLook)
+    this.pos.copy(this.hoodPos)
+    this.look.copy(this.hoodLook)
+    this.anchor.copy(vehicle.position)
+    this.yaw = vehicle.yawAngle
+    this.yawRate = 0
+    this.steerVis = 0
+    this.clearance = 1
+    this.overhead = 0
 
+    const fovTarget =
+      mode.fov + (mode.maxFov - mode.fov) * Math.pow(ratio, 1.15) + this.fovKick(vehicle)
+    this.fov = snap ? fovTarget : this.fov + (fovTarget - this.fov) * smooth(3.2, dt)
+    if (Math.abs(this.camera.fov - this.fov) > 0.01) {
+      this.camera.fov = this.fov
+      this.camera.updateProjectionMatrix()
+    }
+  }
+
+  private place(dt: number, vehicle: Vehicle, snap: boolean, forcedYaw?: number): void {
+    const mode = CAMERA_MODES[this.modeIndex]
     if (mode.hood) {
-      // Rigid bumper/hood view: sits just above the hood, outside the canopy.
-      const q = vehicle.quaternion
-      this.hoodPos.set(0, mode.height, mode.distance).applyQuaternion(q).add(vehicle.position)
-      this.hoodPos.y = Math.max(this.hoodPos.y, 0.56)
-      this.camera.position.copy(this.hoodPos)
-      this.hoodLook.set(0, 0.3, mode.lookAhead).applyQuaternion(q).add(vehicle.position)
-      this.camera.lookAt(this.hoodLook)
-      this.pos.copy(this.hoodPos)
-      this.look.copy(this.hoodLook)
-      this.yaw = vehicle.yawAngle
-
-      const fovTarget = mode.fov + (mode.maxFov - mode.fov) * Math.pow(ratio, 1.15)
-      this.fov += (fovTarget - this.fov) * (this.cut ? 1 : smooth(4, dt))
-      if (Math.abs(this.camera.fov - this.fov) > 0.01) {
-        this.camera.fov = this.fov
-        this.camera.updateProjectionMatrix()
-      }
-      this.cut = false
+      this.placeHood(dt, vehicle, snap)
       return
     }
 
-    // Follow the chassis heading, blended toward the direction of travel in a drift.
+    const speed = Math.max(0, vehicle.forwardSpeed)
+    const ratio = clamp(speed / CAR.maxSpeed, 0, 1)
+    const absSlip = Math.abs(vehicle.slipAngle)
+    const driftBlend = clamp((absSlip - 0.15) / 0.4, 0, 1)
+
+    // Rig follows the chassis, shifting smoothly toward the travel direction in a slide.
     let targetYaw = vehicle.yawAngle
-    if (speed > 4) {
+    if (forcedYaw !== undefined) {
+      targetYaw = forcedYaw
+    } else if (speed > 4) {
       const velYaw = Math.atan2(vehicle.velocity.x, vehicle.velocity.z)
-      const blend = clamp(Math.abs(vehicle.slipAngle) / 0.7, 0, 1) * 0.45
+      const blend = clamp((absSlip - 0.08) / 0.5, 0, 1) * 0.7
       targetYaw = lerpAngle(targetYaw, velYaw, blend)
     }
-    this.yaw = lerpAngle(this.yaw, targetYaw, this.cut ? 1 : smooth(4.6, dt))
+
+    if (snap) {
+      this.yaw = targetYaw
+      this.yawRate = 0
+      this.anchor.copy(vehicle.position)
+      this.steerVis = vehicle.steerAmount
+    } else {
+      // Rate-limited angular spring: calm in normal turns, capped in fast spins.
+      const err = angleDelta(this.yaw, targetYaw)
+      const gain = lerp(5.0, 4.0, ratio)
+      const maxRate = lerp(2.4, 1.75, ratio)
+      const wantRate = clamp(err * gain, -maxRate, maxRate)
+      this.yawRate += (wantRate - this.yawRate) * smooth(7.5, dt)
+      this.yaw += this.yawRate * dt
+
+      this.anchor.x = vehicle.position.x
+      this.anchor.z = vehicle.position.z
+      this.anchor.y += (vehicle.position.y - this.anchor.y) * smooth(14, dt)
+      this.steerVis += (vehicle.steerAmount - this.steerVis) * smooth(4.8, dt)
+    }
+
+    // Smooth the scalar parts of the rig so speed and input changes never jump.
+    const aspect = this.aspectBoost()
+    // Ease back slightly under hard acceleration and in slightly on the brakes.
+    const launchPull = clamp(vehicle.longAccel / 8, 0, 1) * 0.14
+    const brakePull = vehicle.braking && speed > 4 ? 0.22 : 0
+    const targetDist =
+      mode.distance + mode.extraDistance * ratio + driftBlend * 0.35 + aspect + launchPull - brakePull
+    const targetHeight = mode.height + mode.extraHeight * ratio + aspect * 0.12
+    const targetLook = mode.lookAhead + mode.extraLookAhead * ratio
+    const targetLateral = this.steerVis * mode.lateral
+    if (snap) {
+      this.dist = targetDist
+      this.height = targetHeight
+      this.lookAhead = targetLook
+      this.lateral = targetLateral
+    } else {
+      this.dist += (targetDist - this.dist) * smooth(3.2, dt)
+      this.height += (targetHeight - this.height) * smooth(3.8, dt)
+      this.lookAhead += (targetLook - this.lookAhead) * smooth(3.0, dt)
+      this.lateral += (targetLateral - this.lateral) * smooth(4.8, dt)
+    }
 
     const dirX = Math.sin(this.yaw)
     const dirZ = Math.cos(this.yaw)
     // left = up x forward
     const leftX = dirZ
     const leftZ = -dirX
-    const aspectBoost = this.aspectBoost()
-    const baseDist = mode.distance + mode.extraDistance * ratio + (vehicle.drifting ? 0.35 : 0) + aspectBoost
-    const height = mode.height + mode.extraHeight * ratio + aspectBoost * 0.12
-    const lateral = vehicle.steerAmount * mode.lateral
+    const carX = this.anchor.x
+    const carY = this.anchor.y
+    const carZ = this.anchor.z
 
-    let camX = vehicle.position.x - dirX * baseDist + leftX * lateral
-    let camY = vehicle.position.y + height
-    let camZ = vehicle.position.z - dirZ * baseDist + leftZ * lateral
+    let camX = carX - dirX * this.dist + leftX * this.lateral
+    let camY = carY + this.height
+    let camZ = carZ - dirZ * this.dist + leftZ * this.lateral
 
-    // Obstacle avoidance: pull the camera in when a barrier or building is in the way.
+    // Obstacle avoidance: pull in quickly when blocked, ease back out slowly.
+    let wantClear = 1
+    let wantOverhead = 0
     if (this.obstacleQuery) {
-      this.tmpFrom.set(
-        vehicle.position.x - dirX * 0.5,
-        vehicle.position.y + 1.15,
-        vehicle.position.z - dirZ * 0.5,
-      )
+      this.tmpFrom.set(carX - dirX * 0.5, carY + 1.15, carZ - dirZ * 0.5)
       this.tmpDir.set(camX - this.tmpFrom.x, camY - this.tmpFrom.y, camZ - this.tmpFrom.z)
       const full = this.tmpDir.length()
       if (full > 0.01) {
         this.tmpDir.multiplyScalar(1 / full)
         const allowed = this.obstacleQuery(this.tmpFrom, this.tmpDir, full)
-        if (allowed < 1.25) {
-          // Squeezed against an obstacle: rise to a safe overhead view.
-          camX = vehicle.position.x - dirX * 0.4
-          camZ = vehicle.position.z - dirZ * 0.4
-          camY = vehicle.position.y + 3.4
+        if (allowed < 2.0) {
+          // Too close to stay between the wall and the car: rise to a clear high view.
+          wantOverhead = 1
+          wantClear = clamp((allowed - 0.45) / full, 0.05, 1)
         } else if (allowed < full) {
-          const dist = allowed - 0.4
-          camX = this.tmpFrom.x + this.tmpDir.x * dist
-          camY = this.tmpFrom.y + this.tmpDir.y * dist
-          camZ = this.tmpFrom.z + this.tmpDir.z * dist
+          wantClear = clamp((allowed - 0.45) / full, 0.05, 1)
         }
       }
     }
+    if (snap) {
+      this.clearance = wantClear
+      this.overhead = wantOverhead
+    } else {
+      const kClear = smooth(wantClear < this.clearance ? 26 : 4.5, dt)
+      this.clearance += (wantClear - this.clearance) * kClear
+      const kOver = smooth(wantOverhead > this.overhead ? 16 : 4.0, dt)
+      this.overhead += (wantOverhead - this.overhead) * kOver
+    }
+
+    camX = carX + (camX - carX) * this.clearance
+    camY = carY + (camY - carY) * this.clearance
+    camZ = carZ + (camZ - carZ) * this.clearance
+    if (this.overhead > 0.0001) {
+      camX += (carX - dirX * 0.4 - camX) * this.overhead
+      camY += (carY + 3.4 - camY) * this.overhead
+      camZ += (carZ - dirZ * 0.4 - camZ) * this.overhead
+    }
     camY = Math.max(camY, 0.8)
 
-    const lookAheadDist = mode.lookAhead + mode.extraLookAhead * ratio
-    const lookX = vehicle.position.x + dirX * lookAheadDist + leftX * lateral * 0.6
-    const lookY = vehicle.position.y + 1.0
-    const lookZ = vehicle.position.z + dirZ * lookAheadDist + leftZ * lateral * 0.6
+    const lookX = carX + dirX * this.lookAhead + leftX * this.lateral * 0.6
+    const lookY = carY + 1.0
+    const lookZ = carZ + dirZ * this.lookAhead + leftZ * this.lateral * 0.6
+    this.look.set(lookX, lookY, lookZ)
+    this.pos.set(camX, camY, camZ)
+    this.camera.position.copy(this.pos)
+    this.camera.lookAt(this.look)
 
-    const currentDist = Math.hypot(this.pos.x - vehicle.position.x, this.pos.z - vehicle.position.z)
-    const targetDist = Math.hypot(camX - vehicle.position.x, camZ - vehicle.position.z)
-    const posRate = this.cut ? 1000 : targetDist < currentDist - 0.05 ? 16 : 6.5
-    const k = this.cut ? 1 : smooth(posRate, dt)
-    this.pos.x += (camX - this.pos.x) * k
-    this.pos.y += (camY - this.pos.y) * k
-    this.pos.z += (camZ - this.pos.z) * k
-
-    const lk = this.cut ? 1 : smooth(11, dt)
-    this.look.x += (lookX - this.look.x) * lk
-    this.look.y += (lookY - this.look.y) * lk
-    this.look.z += (lookZ - this.look.z) * lk
-
-    const fovTarget = mode.fov + (mode.maxFov - mode.fov) * Math.pow(ratio, 1.15)
-    this.fov += this.cut ? fovTarget - this.fov : (fovTarget - this.fov) * smooth(2.6, dt)
+    const fovTarget =
+      mode.fov + (mode.maxFov - mode.fov) * Math.pow(ratio, 1.15) + this.fovKick(vehicle)
+    this.fov = snap ? fovTarget : this.fov + (fovTarget - this.fov) * smooth(3.2, dt)
     if (Math.abs(this.camera.fov - this.fov) > 0.01) {
       this.camera.fov = this.fov
       this.camera.updateProjectionMatrix()
     }
-
-    // Very light high-speed vibration
-    this.shakeT += dt
-    const amp = Math.max(0, ratio - 0.55) * 0.04
-    this.camera.position.set(
-      this.pos.x + Math.sin(this.shakeT * 39) * amp,
-      this.pos.y + Math.sin(this.shakeT * 57 + 1.3) * amp * 0.6,
-      this.pos.z,
-    )
-    this.camera.lookAt(this.look)
-    this.cut = false
   }
 }

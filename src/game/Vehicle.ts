@@ -4,7 +4,7 @@ import { CAR } from './config'
 import { CarModel } from './CarModel'
 import type { Input } from './Input'
 import type { TrackData } from './trackData'
-import { clamp, smooth } from './utils'
+import { clamp, lerp, smooth } from './utils'
 
 /** Rapier ray-cast vehicle with arcade grip and drift assists, plus visual sync. */
 export class Vehicle {
@@ -25,9 +25,15 @@ export class Vehicle {
   braking = false
   /** 0..1 steering input after smoothing, used by the camera. */
   steerAmount = 0
+  /** Smoothed longitudinal acceleration (m/s^2), positive when accelerating. */
+  longAccel = 0
+  /** Smoothed lateral acceleration (m/s^2), positive in a left turn. */
+  latAccel = 0
 
   private hint = 0
-  private prevSpeed = 0
+  private prevStepSpeed = 0
+  private rearGripMul = 1
+  private driftHold = 0
   private roll = 0
   private pitch = 0
   private readonly suspLengths = [0.17, 0.17, 0.17, 0.17]
@@ -72,7 +78,10 @@ export class Vehicle {
       this.controller.setWheelSuspensionRelaxation(i, CAR.suspension.relaxation)
       this.controller.setWheelMaxSuspensionForce(i, CAR.suspension.maxForce)
       this.controller.setWheelMaxSuspensionTravel(i, CAR.suspension.maxTravel)
-      this.controller.setWheelFrictionSlip(i, CAR.frictionSlip)
+      this.controller.setWheelFrictionSlip(
+        i,
+        CAR.wheels[i].front ? CAR.frontFrictionSlip : CAR.rearFrictionSlip,
+      )
       this.controller.setWheelSideFrictionStiffness(i, 1.0)
     }
 
@@ -94,7 +103,11 @@ export class Vehicle {
     this.body.setAngvel({ x: 0, y: 0, z: 0 }, true)
     this.steer = 0
     this.steerAmount = 0
-    this.prevSpeed = 0
+    this.prevStepSpeed = 0
+    this.rearGripMul = 1
+    this.driftHold = 0
+    this.longAccel = 0
+    this.latAccel = 0
     this.roll = 0
     this.pitch = 0
     this.braking = false
@@ -160,16 +173,47 @@ export class Vehicle {
       }
     }
 
-    const rearSlip = handbrake ? CAR.handbrakeSlip : CAR.frictionSlip
+    // Weight transfer, cornering load and rear-grip state.
+    const absSpeed = Math.abs(speed)
+    const speedRatio = clamp(absSpeed / CAR.maxSpeed, 0, 1)
+    const brakeLoad = clamp(-this.longAccel / 9.5, -1, 1)
+    const frontLoad = 1 + brakeLoad * CAR.loadTransfer
+    const rearLoad = 1 - brakeLoad * CAR.loadTransfer
+    const cornerGrip = 1 - CAR.lateralLoadLoss * clamp(Math.abs(this.latAccel) / 12, 0, 1)
+    const frontSpeedGrip = 1 - CAR.frontSpeedGripLoss * speedRatio
+    const powerFade = 1 - CAR.powerHighSpeedFade * clamp((absSpeed - 22) / 13, 0, 1)
+    const powerOver =
+      !frozen && throttle > 0
+        ? CAR.powerOversteer *
+          powerFade *
+          throttle *
+          clamp(Math.abs(steerIn), 0, 1) *
+          clamp((absSpeed - 8) / 20, 0, 1)
+        : 0
+    if (!frozen) {
+      const hbTarget = handbrake ? CAR.handbrakeGripScale : 1
+      const rearRate = handbrake ? 16 : CAR.gripRecoverRate
+      this.rearGripMul += (hbTarget - this.rearGripMul) * smooth(rearRate, dt)
+      const holdTarget = handbrake ? 1 : 0
+      const holdRate = handbrake ? 14 : CAR.driftHoldDecay
+      this.driftHold += (holdTarget - this.driftHold) * smooth(holdRate, dt)
+    }
+    const frontMul = frontLoad * frontSpeedGrip * cornerGrip
+    const rearGrip = rearLoad * cornerGrip * this.rearGripMul * (1 - powerOver)
+
+    const frontFriction = CAR.frontFrictionSlip * frontMul
+    const rearFriction = CAR.rearFrictionSlip * rearGrip
     for (let i = 0; i < CAR.wheels.length; i++) {
       const w = CAR.wheels[i]
       ctrl.setWheelEngineForce(i, w.front ? 0 : engine)
       ctrl.setWheelSteering(i, w.front ? this.steer : 0)
       ctrl.setWheelBrake(i, handbrake ? (w.front ? brake : CAR.handbrakeBrake) : brake)
-      ctrl.setWheelFrictionSlip(i, w.front ? CAR.frictionSlip : rearSlip)
+      ctrl.setWheelFrictionSlip(i, w.front ? frontFriction : rearFriction)
     }
 
-    // Arcade grip: damp sideways velocity and yaw for stability; relax both to drift.
+    // Axle lateral grip: linear near zero slip, capped at peak force, then falls off.
+    // Load transfer changes the axle balance so the car turns in under braking and
+    // stays stable under power; the yaw controller below shapes the slide angle.
     const r = this.body.rotation()
     this.yawAngle = Math.atan2(2 * (r.w * r.y + r.x * r.z), 1 - 2 * (r.y * r.y + r.x * r.x))
     const lin = this.body.linvel()
@@ -177,16 +221,65 @@ export class Vehicle {
     const sin = Math.sin(this.yawAngle)
     const lvx = lin.x * cos - lin.z * sin
     const lvz = lin.x * sin + lin.z * cos
-    const slip = Math.atan2(lvx * Math.sign(lvz || 1), Math.abs(lvz) + 0.5)
-    if (Math.abs(lvz) > 2) {
-      const cLat = handbrake ? CAR.handbrakeGrip : CAR.grip
-      const yawDamp = handbrake
-        ? CAR.handbrakeYawDamp + Math.max(0, Math.abs(slip) - CAR.driftLimitSlip) * CAR.driftLimitGain
-        : CAR.yawDamp
-      const fLat = -CAR.mass * cLat * lvx
-      this.body.applyImpulse({ x: fLat * cos * dt, y: 0, z: -fLat * sin * dt }, true)
+    const absLvz = Math.abs(lvz)
+    const slip = Math.atan2(lvx * Math.sign(lvz || 1), absLvz + 0.5)
+    if (absLvz > 1.5) {
+      const slipTan = Math.abs(lvx) / Math.max(absLvz, 2.5)
+      let gripCurve = 1
+      if (slipTan > CAR.gripPeakSlip) {
+        gripCurve =
+          CAR.gripFalloff +
+          (1 - CAR.gripFalloff) * Math.exp(-(slipTan - CAR.gripPeakSlip) / CAR.gripFalloffSlip)
+      }
+      const massG = CAR.mass * 9.81
+      const frontCap = massG * CAR.gripPeakForceFront * frontMul
+      const rearCap = massG * CAR.gripPeakForceRear * rearGrip
+      const frontMag = Math.min(CAR.mass * CAR.frontGrip * frontMul * Math.abs(lvx), frontCap) * gripCurve
+      const rearMag = Math.min(CAR.mass * CAR.rearGrip * rearGrip * Math.abs(lvx), rearCap) * gripCurve
+      const latDir = -Math.sign(lvx)
+      const t = this.body.translation()
+      const frontZ = CAR.wheels[0].z
+      const rearZ = CAR.wheels[2].z
+      const ix = latDir * cos * dt
+      const iz = -latDir * sin * dt
+      this.body.applyImpulseAtPoint(
+        { x: ix * frontMag, y: 0, z: iz * frontMag },
+        { x: t.x + sin * frontZ, y: t.y, z: t.z + cos * frontZ },
+        true,
+      )
+      this.body.applyImpulseAtPoint(
+        { x: ix * rearMag, y: 0, z: iz * rearMag },
+        { x: t.x + sin * rearZ, y: t.y, z: t.z + cos * rearZ },
+        true,
+      )
+
+      // Active yaw control: track a speed-based yaw rate and steer the body slip
+      // angle toward a small target. The handbrake latch raises that target, then
+      // lets it fade so a slide ends smoothly when the driver straightens out.
       const yawRate = this.body.angvel().y
-      this.body.applyTorqueImpulse({ x: 0, y: -CAR.yawInertia * yawDamp * yawRate * dt, z: 0 }, true)
+      if (lvz > 1.5) {
+        const steerE = clamp(this.steer / limit, -1, 1)
+        const speedBlend = clamp((lvz - 2) / 8, 0, 1)
+        const throttleAmt = clamp(throttle, 0, 1)
+        const targetMag =
+          (CAR.slipNormal * (0.35 + 0.65 * throttleAmt) +
+            this.driftHold * (CAR.slipDrift + throttleAmt * CAR.slipThrottle)) *
+          speedBlend
+        const targetSlip = -steerE * targetMag
+        const baseRate =
+          steerE *
+          lerp(CAR.yawRateLow, CAR.yawRateHigh, speedRatio) *
+          (1 + this.driftHold * CAR.driftYawBoost) *
+          speedBlend
+        const maxRate =
+          lerp(CAR.maxYawRateLow, CAR.maxYawRateHigh, speedRatio) * (1 + this.driftHold * CAR.driftYawBoost)
+        const rateRef = clamp(baseRate + (slip - targetSlip) * CAR.slipGain, -maxRate, maxRate)
+        let yawAccel = (rateRef - yawRate) * CAR.yawRateGain
+        yawAccel -= Math.max(0, Math.abs(slip) - CAR.driftLimitSlip) * CAR.driftLimitGain * yawRate
+        this.body.applyTorqueImpulse({ x: 0, y: CAR.yawInertia * yawAccel * dt, z: 0 }, true)
+      } else {
+        this.body.applyTorqueImpulse({ x: 0, y: -CAR.yawInertia * 0.8 * yawRate * dt, z: 0 }, true)
+      }
     }
 
     ctrl.updateVehicle(dt)
@@ -210,6 +303,10 @@ export class Vehicle {
     this.slipAngle = Math.atan2(lvx * Math.sign(lvz || 1), Math.abs(lvz) + 0.5)
     this.forwardSpeed = lvz
     this.drifting = Math.abs(this.slipAngle) > 0.2 && Math.abs(this.forwardSpeed) > 5
+    this.latAccel = clamp(this.body.angvel().y * this.forwardSpeed, -22, 22)
+    const rawLong = clamp((this.forwardSpeed - this.prevStepSpeed) / this.fixedDt, -16, 16)
+    this.longAccel += (rawLong - this.longAccel) * smooth(9, this.fixedDt)
+    this.prevStepSpeed = this.forwardSpeed
     this.trackIndex = track.nearestIndex(t.x, t.z, this.hint)
     this.hint = this.trackIndex
   }
@@ -229,13 +326,9 @@ export class Vehicle {
     this.model.updateWheels(this.steer, this.suspLengths, this.rotations)
 
     // Visual weight transfer: roll in corners, dive under braking, squat on power.
-    const yawRate = this.body.angvel().y
-    const latAccel = yawRate * this.forwardSpeed
-    const rollTarget = clamp(latAccel * 0.0042, -0.085, 0.085)
-    const longAccel = (this.forwardSpeed - this.prevSpeed) / Math.max(dt, this.fixedDt)
-    this.prevSpeed = this.forwardSpeed
-    const pitchTarget = clamp(-longAccel * 0.0026, -0.05, 0.05)
-    const k = smooth(7, dt)
+    const rollTarget = clamp(this.latAccel * 0.0052, -0.1, 0.1)
+    const pitchTarget = clamp(-this.longAccel * 0.0032, -0.06, 0.06)
+    const k = smooth(6.5, dt)
     this.roll += (rollTarget - this.roll) * k
     this.pitch += (pitchTarget - this.pitch) * k
     this.model.setTilt(this.roll, this.pitch)
