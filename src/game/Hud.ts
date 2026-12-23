@@ -151,6 +151,9 @@ export class Hud {
           <div class="pause-keys">
             <span><b>ESC</b> resume</span><span><b>C</b> camera</span><span><b>R</b> reset car</span>
           </div>
+          <div class="pause-keys touch-pause-keys">
+            <span><b>PAUSE</b> resume</span><span><b>CAM</b> camera</span><span><b>RESET</b> car</span>
+          </div>
         </div>
       </div>
     `

@@ -498,6 +498,15 @@ body {
   margin-right: 4px;
 }
 
+.pause-keys.touch-pause-keys,
+.has-touch .pause-keys {
+  display: none;
+}
+
+.has-touch .pause-keys.touch-pause-keys {
+  display: flex;
+}
+
 @media (max-width: 540px) {
   .pause-keys {
     flex-wrap: wrap;
@@ -602,8 +611,7 @@ body {
 }
 
 .touch-pedals {
-  left: 50%;
-  transform: translateX(-50%);
+  right: calc(clamp(200px, 24vw, 256px) + 42px);
   flex-direction: column;
   align-items: center;
   gap: 12px;
@@ -774,14 +782,15 @@ body {
     font-size: 11px;
     padding: 0 13px;
   }
+  .touch-pedals {
+    right: calc(clamp(134px, 24vw, 180px) + 20px);
+  }
 }
 
 @media (max-width: 700px) and (orientation: portrait) {
   .touch-pedals {
-    left: auto;
     right: 10px;
     bottom: 190px;
-    transform: none;
   }
   .touch-steer {
     left: 10px;

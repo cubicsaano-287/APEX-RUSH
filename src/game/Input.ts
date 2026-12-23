@@ -1,11 +1,13 @@
 /** Keyboard and touch input. */
 
 const PREVENT_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'])
-const HOLD_ACTIONS = new Set(['throttle', 'brake', 'left', 'right', 'handbrake'])
-const QUEUED_ACTIONS = { cam: 'camera', pause: 'pause', reset: 'reset' } as const
+const HOLD_ACTIONS = ['throttle', 'brake', 'left', 'right', 'handbrake'] as const
+const QUEUED_ACTIONS: Record<string, InputAction> = { cam: 'camera', pause: 'pause', reset: 'reset' }
 
-type HoldAction = 'throttle' | 'brake' | 'left' | 'right' | 'handbrake'
+type HoldAction = (typeof HOLD_ACTIONS)[number]
 export type InputAction = 'camera' | 'pause' | 'reset'
+
+const isHoldAction = (act: string): act is HoldAction => (HOLD_ACTIONS as readonly string[]).includes(act)
 
 export class Input {
   private keys = new Set<string>()
@@ -41,7 +43,7 @@ export class Input {
 
   private clearHeld = (): void => {
     this.keys.clear()
-    for (const act of HOLD_ACTIONS) this.touch[act as HoldAction] = false
+    for (const act of HOLD_ACTIONS) this.touch[act] = false
     this.touchRoot?.querySelectorAll('.pressed').forEach((el) => el.classList.remove('pressed'))
   }
 
@@ -111,25 +113,24 @@ export class Input {
 
     root.querySelectorAll<HTMLButtonElement>('[data-act]').forEach((btn) => {
       const act = btn.dataset.act ?? ''
-      const isHold = HOLD_ACTIONS.has(act)
       btn.addEventListener('pointerdown', (e) => {
         e.preventDefault()
         btn.classList.add('pressed')
-        if (isHold) {
+        if (isHoldAction(act)) {
           btn.setPointerCapture(e.pointerId)
-          this.touch[act as HoldAction] = true
-        } else if (act in QUEUED_ACTIONS) {
-          this.queued.add(QUEUED_ACTIONS[act as keyof typeof QUEUED_ACTIONS])
+          this.touch[act] = true
+        } else if (QUEUED_ACTIONS[act]) {
+          this.queued.add(QUEUED_ACTIONS[act])
         }
       })
       const release = (): void => {
         btn.classList.remove('pressed')
-        if (isHold) this.touch[act as HoldAction] = false
+        if (isHoldAction(act)) this.touch[act] = false
       }
       btn.addEventListener('pointerup', release)
       btn.addEventListener('pointercancel', release)
       btn.addEventListener('lostpointercapture', release)
-      if (!isHold) btn.addEventListener('pointerleave', release)
+      if (!isHoldAction(act)) btn.addEventListener('pointerleave', release)
       btn.addEventListener('contextmenu', (e) => e.preventDefault())
     })
   }

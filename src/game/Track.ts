@@ -100,10 +100,10 @@ export class Track {
     this.buildKerbs(anisotropy)
     this.buildBarriers(anisotropy, physicsWorld)
     this.buildGantry(anisotropy)
-    this.buildGrandstand(anisotropy)
-    this.buildPitComplex(anisotropy)
-    this.buildRaceControl(anisotropy)
-    this.buildBoards(anisotropy)
+    this.buildGrandstand(anisotropy, physicsWorld)
+    this.buildPitComplex(anisotropy, physicsWorld)
+    this.buildRaceControl(anisotropy, physicsWorld)
+    this.buildBoards(anisotropy, physicsWorld)
     this.buildTrees()
     this.buildHills()
 
@@ -123,6 +123,27 @@ export class Track {
 
   private wallOffset(i: number, side: 1 | -1): number {
     return side > 0 ? this.wallOffsetLeft[i] : this.wallOffsetRight[i]
+  }
+
+  /** Static blocker for a scenery volume, used by the camera obstacle check. */
+  private addSceneryCollider(
+    physicsWorld: RAPIER.World,
+    group: THREE.Group,
+    w: number,
+    h: number,
+    d: number,
+    x: number,
+    y: number,
+    z: number,
+  ): void {
+    const p = group.localToWorld(new THREE.Vector3(x, y, z))
+    const q = group.quaternion
+    physicsWorld.createCollider(
+      RAPIER.ColliderDesc.cuboid(w / 2, h / 2, d / 2)
+        .setTranslation(p.x, p.y, p.z)
+        .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w })
+        .setFriction(0.2),
+    )
   }
 
   private distAt(i: number): number {
@@ -538,7 +559,7 @@ export class Track {
   }
 
   // ------------------------------------------------------------ grandstand
-  private buildGrandstand(anisotropy: number): void {
+  private buildGrandstand(anisotropy: number, physicsWorld: RAPIER.World): void {
     const stand = new THREE.Group()
     // Local frame: X along the straight, Z pointing toward the track.
     const t = this.data.tangents[0]
@@ -627,11 +648,12 @@ export class Track {
     )
     strip.position.set(0, 6.1, 0.7)
     stand.add(strip)
+    this.addSceneryCollider(physicsWorld, stand, 34, 6.4, 7.2, 0, 3.2, -3.2)
     this.group.add(stand)
   }
 
   // ----------------------------------------------------------- pit complex
-  private buildPitComplex(anisotropy: number): void {
+  private buildPitComplex(anisotropy: number, physicsWorld: RAPIER.World): void {
     const group = new THREE.Group()
     // Local frame: X along the track, Y up, Z pointing from the building to the track.
     const t = this.data.tangents[4]
@@ -699,11 +721,13 @@ export class Track {
     group.add(beacon)
 
     this.noTreeZones.push({ x: this.pitCenter.x, z: this.pitCenter.z, r: 36 })
+    this.addSceneryCollider(physicsWorld, group, 48, 6, 10.4, 0, 3, -4.9)
+    this.addSceneryCollider(physicsWorld, group, 8, 15, 8, 27, 7.5, -5.2)
     this.group.add(group)
   }
 
   // --------------------------------------------------------- race control
-  private buildRaceControl(anisotropy: number): void {
+  private buildRaceControl(anisotropy: number, physicsWorld: RAPIER.World): void {
     const idx = 96
     const t = this.data.tangents[idx]
     const l = this.data.lefts[idx]
@@ -740,11 +764,12 @@ export class Track {
     group.add(sign)
 
     this.noTreeZones.push({ x: pos.x, z: pos.z, r: 13 })
+    this.addSceneryCollider(physicsWorld, group, 8, 6.6, 5.8, 0, 3.3, 0)
     this.group.add(group)
   }
 
   // ------------------------------------------------------------ billboards
-  private buildBoards(anisotropy: number): void {
+  private buildBoards(anisotropy: number, physicsWorld: RAPIER.World): void {
     const specs = [
       { idx: 14, side: -1 as const, title: 'KESTREL TYRES', sub: 'GRIP FOR EVERY CORNER', bg: '#141c24', fg: '#f2e9d6', accent: '#e9c98d' },
       { idx: 86, side: -1 as const, title: 'VANTA', sub: 'HIGH PERFORMANCE LUBRICANTS', bg: '#0f4a44', fg: '#f2e9d8', accent: '#ffb257' },
@@ -774,6 +799,7 @@ export class Track {
       face.position.set(0, 2.2, 0.012)
       group.add(face)
       for (const sx of [-1.9, 1.9]) addBox(group, this.mats.dark, 0.14, 2.5, 0.14, sx, 1.25, -0.08)
+      this.addSceneryCollider(physicsWorld, group, 5.4, 3, 0.24, 0, 1.5, -0.03)
       this.group.add(group)
     }
   }
