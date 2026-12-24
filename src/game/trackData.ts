@@ -134,12 +134,14 @@ export class TrackData {
 
   /** Find the nearest sample index to a world position, searching near a hint. */
   nearestIndex(x: number, z: number, hint = -1): number {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return hint >= 0 ? hint % this.count : 0
     const n = this.count
     let best = 0
     let bestD = Infinity
     if (hint >= 0) {
+      const h = ((Math.trunc(hint) % n) + n) % n
       for (let k = -70; k <= 70; k++) {
-        const i = (hint + k + n) % n
+        const i = (h + k + n) % n
         const p = this.points[i]
         const dx = p.x - x
         const dz = p.z - z
@@ -149,7 +151,10 @@ export class TrackData {
           best = i
         }
       }
-      return best
+      // Normal driving stays close to the hinted part of the track. If the car
+      // is far from it (teleport, tunnel jump, bad push), search the whole lap.
+      if (bestD <= 1600) return best
+      bestD = Infinity
     }
     for (let i = 0; i < n; i++) {
       const p = this.points[i]

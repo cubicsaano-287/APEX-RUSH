@@ -130,9 +130,9 @@ export class Vehicle {
     this.model.setHeadlights(level)
   }
 
-  /** Place the car at a circuit sample. */
-  spawn(track: TrackData, index: number): void {
-    const p = track.point(index, 0, CAR.spawnHeight, new THREE.Vector3())
+  /** Place the car at a circuit sample, with an optional lateral offset in metres (positive = left). */
+  spawn(track: TrackData, index: number, lateral = 0): void {
+    const p = track.point(index, lateral, CAR.spawnHeight, new THREE.Vector3())
     this.resetAt(p, track.yawAt(index), index)
   }
 

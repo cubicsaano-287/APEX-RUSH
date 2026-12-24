@@ -159,7 +159,8 @@ function sanitizeName(v: unknown): string {
   return name.length > 0 ? name : DEFAULT_DRIVER_NAME
 }
 
-function sanitize(raw: unknown): SaveData {
+/** Validate and migrate unknown save data. Missing or bad fields get defaults. */
+export function sanitizeSave(raw: unknown): SaveData {
   const base = defaultSave()
   if (!raw || typeof raw !== 'object') return base
   const d = raw as Record<string, unknown>
@@ -321,7 +322,7 @@ export function getSave(): SaveData {
   } catch {
     raw = null
   }
-  cache = sanitize(raw)
+  cache = sanitizeSave(raw)
   // Persist right away so migrations and defaults reach local storage.
   persistSave()
   return cache

@@ -117,6 +117,8 @@ export class Game {
   private bestMs: number | null = null
   private lastMs: number | null = null
   private hintDismissed = false
+  /** False while the player is still on the grid waiting for the first line crossing. */
+  private lapTimingStarted = false
   /** Lap bookkeeping for the save profile (clean lap, top speed). */
   private lapBarrierHit = false
   private lapCarHit = false
@@ -245,7 +247,7 @@ export class Game {
     })
     this.chase.setModeByName(CAMERA_MODE_NAME[tt ? tt.camera : settings.camera.mode])
     this.chase.fovOffset = settings.camera.fov
-    this.chase.snap(this.vehicle, this.data.yawAt(0))
+    this.chase.snap(this.vehicle, this.data.yawAt(this.vehicle.trackIndex))
 
     this.hud = new Hud(container, this.data, this.environment)
     if (tt) {
@@ -547,6 +549,7 @@ export class Game {
         this.lapStart = 0
         this.lap = 1
         this.nextSector = 1
+        this.lapTimingStarted = !this.raceField.playerOnGrid
         this.lapBarrierHit = false
         this.lapCarHit = false
         this.raceBarrierContacts = 0
@@ -571,6 +574,9 @@ export class Game {
 
   private fixedStep(dt: number): void {
     if (this.state === 'finished') return
+    // A bad physics state (NaN pose or velocity) would otherwise freeze the race:
+    // put the player back on the circuit and zero the bad values.
+    if (!this.isFiniteVehicle()) this.recover()
     const racing = this.state === 'racing'
     if (racing) this.raceTime += dt
     // Nitro needs forward throttle with no brake. Reversing or braking cannot
@@ -590,8 +596,21 @@ export class Game {
     this.handleContactEvents()
     this.vehicle.postStep(this.data)
     this.raceField.postStep(racing, this.raceTime)
-    if (this.vehicle.position.y < -4) this.recover()
+    if (!this.isFiniteVehicle() || this.vehicle.position.y < -4) this.recover()
     if (racing) {
+      // Grid start: lap 1 is timed from the first crossing of the start line.
+      if (!this.timeTrial && this.raceField.playerOnGrid) {
+        const firstCrossing = this.raceField.playerFirstCrossingTime
+        if (firstCrossing !== null) {
+          if (!this.lapTimingStarted) {
+            this.lapTimingStarted = true
+            this.lapStart = firstCrossing
+          }
+        } else {
+          // Not across the line yet: keep the lap clock at zero on the grid.
+          this.lapStart = this.raceTime
+        }
+      }
       this.maxMphLap = Math.max(this.maxMphLap, this.vehicle.speedMph)
       if (this.timeTrial) this.updateTimeTrialLap()
       else this.updateLapProgress()
@@ -717,6 +736,22 @@ export class Game {
     url.searchParams.delete('env')
     url.searchParams.set('career', '1')
     return url.toString()
+  }
+
+  /** False when the player position, angle or speed is not a finite number. */
+  private isFiniteVehicle(): boolean {
+    const p = this.vehicle.position
+    const v = this.vehicle.velocity
+    return (
+      Number.isFinite(p.x) &&
+      Number.isFinite(p.y) &&
+      Number.isFinite(p.z) &&
+      Number.isFinite(this.vehicle.yawAngle) &&
+      Number.isFinite(this.vehicle.forwardSpeed) &&
+      Number.isFinite(v.x) &&
+      Number.isFinite(v.y) &&
+      Number.isFinite(v.z)
+    )
   }
 
   private recover(): void {

@@ -194,6 +194,7 @@ export class TimeTrialTiming {
   /** One physics step while racing. `nowMs` is the session race time. */
   update(index: number, nowMs: number, speedMph: number): void {
     if (!this.active || this.finished) return
+    if (!Number.isFinite(index) || !Number.isFinite(nowMs)) return
     this.lastNowMs = nowMs
     const lapMs = Math.max(0, nowMs - this.lapStartMs)
     this.lapTopMph = Math.max(this.lapTopMph, speedMph)
@@ -277,14 +278,11 @@ export class TimeTrialTiming {
     const lapMsFinal = Math.max(0, Math.round(lineMs))
     const completedSectors = this.maxSector >= SECTOR_COUNT - 1
     const tooShort = lapMsFinal < this.minLapMs
-    if (!completedSectors) {
-      // Crossing the line without a full circuit is ignored, not counted.
-      if (!this.currentInvalid) this.currentInvalid = 'SHORTCUT'
-      return
-    }
-    if (tooShort) {
-      // Crossed every sector but faster than any real car can go.
-      if (!this.currentInvalid) this.currentInvalid = 'TOO FAST'
+    if (!completedSectors || tooShort) {
+      // Crossing without a full circuit, or faster than any real car can go:
+      // the lap is not counted and the next lap is timed from this crossing,
+      // so the sector state can never get stuck on the old lap.
+      this.startNextLap(lineMs)
       return
     }
 
@@ -319,6 +317,17 @@ export class TimeTrialTiming {
     this.events.push({ type: 'lap', lap: result })
 
     // Start the next lap from the exact line-crossing time.
+    this.startNextLap(lineMs)
+
+    if (this.totalLaps > 0 && this.lapResults.length >= this.totalLaps) {
+      this.finished = true
+      this.active = false
+      this.events.push({ type: 'complete' })
+    }
+  }
+
+  /** Reset the per-lap state; the next lap is timed from the line crossing. */
+  private startNextLap(lineMs: number): void {
     this.lapNum += 1
     this.lapStartMs += lineMs
     this.prevLapMs = 0
@@ -327,12 +336,6 @@ export class TimeTrialTiming {
     this.currentInvalid = ''
     this.lapTopMph = 0
     this.lastSectorDelta = null
-
-    if (this.totalLaps > 0 && this.lapResults.length >= this.totalLaps) {
-      this.finished = true
-      this.active = false
-      this.events.push({ type: 'complete' })
-    }
   }
 
   /**

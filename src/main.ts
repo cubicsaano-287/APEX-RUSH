@@ -24,6 +24,7 @@ const params = new URLSearchParams(window.location.search)
 const directPlay = params.get('play') === '1'
 const audioDemo = params.get('audioDemo') === '1'
 const directTimeTrial = params.get('tt') === '1'
+const pendingTimeTrial = directTimeTrial ? readPendingTimeTrialLaunch() : null
 const ttTab = params.get('tttab')
 const ttFocus: TimeTrialFocus | null = ttTab === 'vehicle' || ttTab === 'circuit' || ttTab === 'settings' ? ttTab : null
 
@@ -90,11 +91,10 @@ if (audioDemo) {
     console.error(err)
     showFatal()
   })
-} else if (directTimeTrial && readPendingTimeTrialLaunch()) {
+} else if (pendingTimeTrial) {
   // Retry from the Time Trial results screen reloads with the same setup.
-  const pending = readPendingTimeTrialLaunch()
   clearPendingTimeTrialLaunch()
-  launchGame(pending ? { timeTrial: pending } : undefined).catch((err) => {
+  launchGame({ timeTrial: pendingTimeTrial }).catch((err) => {
     console.error(err)
     showFatal()
   })

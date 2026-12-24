@@ -73,6 +73,10 @@ export class RaceField {
   readonly fieldSize: number
 
   playerPosition = 1
+  /** True when the player starts on the grid behind the start line (opponents present). */
+  readonly playerOnGrid: boolean
+  /** Race time (s) of the player's first forward start-line crossing, or null before it. */
+  playerFirstCrossingTime: number | null = null
 
   private readonly data: TrackData
   private readonly raceLine: RaceLine
@@ -135,6 +139,25 @@ export class RaceField {
       this.aiFinishTime.push(null)
     })
 
+    // With opponents, the player lines up in the slot behind the AI grid, like
+    // the painted grid boxes. Time Trial (no opponents) keeps the player on the
+    // start line. The slot must stay in the last sector so the sector-based lap
+    // timer in Game still starts lap 1 at the line.
+    const gridSlot = profiles.length
+    const gridIndex =
+      (((n - AI_TUNING.gridFirstIndexBack - gridSlot * AI_TUNING.gridSampleGap) % n) + n) % n
+    const lastSectorStart = Math.ceil((n * 11) / 12)
+    if (profiles.length > 0 && gridIndex >= lastSectorStart) {
+      const side = gridSlot % 2 === 0 ? 1 : -1
+      playerVehicle.spawn(data, gridIndex, side * AI_TUNING.gridLateral)
+      this.playerProgress.index = gridIndex
+      this.playerProgress.prevIndex = gridIndex
+      this.playerProgress.crossings = -1
+      this.playerOnGrid = true
+    } else {
+      this.playerOnGrid = false
+    }
+
     this.updateStandings()
   }
 
@@ -156,6 +179,8 @@ export class RaceField {
   /** Update the progress marker and return +1 / -1 when the start line is crossed. */
   private advance(state: ProgressState, index: number): number {
     const n = this.data.count
+    // Ignore bad track indices (NaN / out of range) so progress stays a finite number.
+    if (!Number.isInteger(index) || index < 0 || index >= n) return 0
     const prev = state.prevIndex
     let delta = 0
     if (prev > n * 0.7 && index < n * 0.3) delta = 1
@@ -216,7 +241,13 @@ export class RaceField {
   /** Copy physics state and update progress. Call after physics.step() and vehicle.postStep(). */
   postStep(racing: boolean, raceTime: number): void {
     const playerDelta = this.advance(this.playerProgress, this.playerVehicle.trackIndex)
-    if (racing) this.playerProgress.crossings += playerDelta
+    if (racing) {
+      // The first forward crossing from the grid slot starts lap 1.
+      if (playerDelta > 0 && this.playerProgress.crossings === -1 && this.playerFirstCrossingTime === null) {
+        this.playerFirstCrossingTime = raceTime
+      }
+      this.playerProgress.crossings += playerDelta
+    }
 
     for (let i = 0; i < this.drivers.length; i++) {
       const d = this.drivers[i]
@@ -225,7 +256,7 @@ export class RaceField {
       v.postStep(this.data)
 
       let wasReset = d.consumeRecovered()
-      if (v.position.y < -4) {
+      if (!Number.isFinite(v.position.x) || !Number.isFinite(v.position.y) || !Number.isFinite(v.position.z) || v.position.y < -4) {
         v.recover(this.data)
         d.resetState()
         wasReset = true

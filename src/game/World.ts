@@ -334,8 +334,9 @@ export class World {
   }
 
   resize(): void {
-    const w = window.innerWidth
-    const h = window.innerHeight
+    // A zero-sized window (minimised, hidden iframe) would make the aspect NaN.
+    const w = Math.max(1, window.innerWidth)
+    const h = Math.max(1, window.innerHeight)
     const cap = this.quality === 'low' ? 1 : this.coarse ? 1.6 : 2
     const ratio = Math.min(window.devicePixelRatio || 1, cap)
     this.renderer.setPixelRatio(ratio)
