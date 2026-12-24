@@ -30,6 +30,8 @@ export interface AIDifficulty {
   consistency: number
   /** How much of the car's wet-weather grip loss the driver adapts for. */
   wetAdapt: number
+  /** Base look-ahead distance along the racing line (m). */
+  look: number
 }
 
 export const AI_DIFFICULTY_ORDER: readonly AIDifficultyId[] = ['beginner', 'normal', 'hard', 'expert']
@@ -54,6 +56,7 @@ export const AI_DIFFICULTIES: Record<AIDifficultyId, AIDifficulty> = {
     launch: 0.72,
     consistency: 0.86,
     wetAdapt: 0.9,
+    look: 9.5,
   },
   normal: {
     id: 'normal',
@@ -69,6 +72,7 @@ export const AI_DIFFICULTIES: Record<AIDifficultyId, AIDifficulty> = {
     launch: 0.88,
     consistency: 0.93,
     wetAdapt: 0.95,
+    look: 11.5,
   },
   hard: {
     id: 'hard',
@@ -84,6 +88,7 @@ export const AI_DIFFICULTIES: Record<AIDifficultyId, AIDifficulty> = {
     launch: 0.96,
     consistency: 0.965,
     wetAdapt: 1.0,
+    look: 14.5,
   },
   expert: {
     id: 'expert',
@@ -99,6 +104,7 @@ export const AI_DIFFICULTIES: Record<AIDifficultyId, AIDifficulty> = {
     launch: 1.0,
     consistency: 0.99,
     wetAdapt: 1.05,
+    look: 18.0,
   },
 }
 
@@ -283,12 +289,13 @@ export const AI_TUNING = {
   gridSampleGap: 5,
   gridLateral: 2.35,
   /** Look-ahead distance along the line = base + speed * perSpeed (m). */
-  lookBase: 9.0,
-  lookPerSpeed: 0.36,
+  lookPerSpeed: 0.4,
   lookMin: 8.4,
-  lookMax: 22.0,
+  lookMax: 30.0,
   /** Pure-pursuit steering gain (higher = tighter tracking). */
-  steerGain: 1.8,
+  steerGain: 1.0,
+  /** Fraction the look-ahead shrinks by in tight corners. */
+  cornerLookCut: 0.38,
   /** Rate (1/s) at which the traffic offset returns to the racing line. */
   trafficReturnRate: 3.2,
   /** Rate (1/s) at which an overtake or avoidance move builds. */
@@ -303,4 +310,20 @@ export const AI_TUNING = {
   launchOffset: 0.24,
   /** Reach of the soft speed cap that keeps a chasing car from hitting a slower car. */
   followBrakeFactor: 0.72,
+  /** Nitro trigger: max line curvature, minimum speed, top-speed fraction and look-ahead. */
+  nitroMaxCurv: 0.012,
+  nitroMinSpeed: 10,
+  nitroTopFrac: 0.5,
+  nitroLookTime: 1.5,
+  nitroLookNear: 14,
+  /** Multiplier on the AI nitro cooldown after a boost ends. */
+  nitroCooldownMul: 0.2,
+  /** Road-edge guard: barrier steer-back margin (m) and slow-down offsets from the white line. */
+  guardMargin: 0.9,
+  edgeSoft: 0.4,
+  edgeHard: 0,
+  /** Fraction the look-ahead shrinks by when another car is close. */
+  trafficLookCut: 0.6,
+  /** Distance (m) from the white line kept by lateral targets (passes, defence, avoidance). */
+  maxLatMargin: 1.3,
 } as const

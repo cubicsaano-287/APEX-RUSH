@@ -204,7 +204,10 @@ export class AIDriver {
     this.launchSkill = difficulty.launch
     // Smooth drivers look further ahead and steer less sharply (precise, calm
     // inputs); busier drivers react later and use more lock.
-    this.lookBase = AI_TUNING.lookBase * (0.94 + 0.1 * this.smoothness)
+    // Long look-ahead cuts corners, so it is only safe where there is run-off
+    // between the white line and the barrier. Tight street walls keep a short look.
+    const runOffScale = clamp((raceLine.barrierExtra - 0.5) / 2.2, 0.5, 1)
+    this.lookBase = Math.max(9, difficulty.look * runOffScale) * (0.94 + 0.1 * this.smoothness)
     this.lookPerSpeed = AI_TUNING.lookPerSpeed
     this.steerGain = AI_TUNING.steerGain * (1.12 - 0.14 * this.smoothness)
     this.nitro = new NitroSystem(vehicle.tuning.nitroCapacityMul, vehicle.tuning.nitroRegenMul)
@@ -362,7 +365,7 @@ export class AIDriver {
     const wet = clamp(this.wetGripLoss, 0, 0.35)
     // Usable road width. The line leaves a safety margin to the road edge;
     // passes may use the remaining width up to a safe distance from barriers.
-    const maxLat = Math.max(1.4, Math.min(raceLine.limit + 0.4, data.halfWidth - 1.3))
+    const maxLat = Math.max(1.4, Math.min(raceLine.limit + 0.4, data.halfWidth - AI_TUNING.maxLatMargin))
 
     if (this.passTimer > 0) this.passTimer = Math.max(0, this.passTimer - dt)
 
@@ -416,9 +419,20 @@ export class AIDriver {
       0,
       1,
     )
+    let closeTraffic = false
+    for (const r of rivals) {
+      let localGap = data.distances[r.trackIndex] - data.distances[idx]
+      if (localGap > data.totalLength * 0.5) localGap -= data.totalLength
+      else if (localGap < -data.totalLength * 0.5) localGap += data.totalLength
+      if (localGap > -5 && localGap < 12) {
+        closeTraffic = true
+        break
+      }
+    }
     const lookDist =
       clamp(this.lookBase + speed * this.lookPerSpeed, AI_TUNING.lookMin, AI_TUNING.lookMax) *
-      (1 - 0.38 * cornerTight)
+      (1 - AI_TUNING.cornerLookCut * cornerTight) *
+      (closeTraffic ? 1 - AI_TUNING.trafficLookCut : 1)
     const lookIdx = sIdx + lookDist / stepM
     const baseLineHere = raceLine.offsetAt(sIdx)
     const baseLineLook = clamp(raceLine.offsetAt(lookIdx), -maxLat, maxLat)
@@ -699,7 +713,7 @@ export class AIDriver {
       -1,
       1,
     )
-    if (Math.abs(myLat) > data.halfWidth - 1.6) {
+    if (Math.abs(myLat) > data.halfWidth - AI_TUNING.guardMargin) {
       // Barrier guard: if pushed wide, add a direct steer back toward the road.
       const inward = angleWrap(Math.atan2(t.x, t.z) - v.yawAngle + (myLat > 0 ? 0.22 : -0.22))
       steer = clamp(steer + inward * 1.5, -1, 1)
@@ -739,17 +753,17 @@ export class AIDriver {
     // so the throttle never asks for more than the rear tyres can give.
     const safeAbsSpeed = Math.min(targetSpeed, speedCap)
     targetSpeed = isFinite(safeAbsSpeed) ? Math.max(0, safeAbsSpeed) : targetSpeed
-    if (Math.abs(myLat) > maxLat - 0.05) targetSpeed *= 0.9
     // Outside the white line: ease off to regain grip and steer back on track.
-    if (Math.abs(myLat) > data.halfWidth - 0.8) targetSpeed *= 0.8
-    if (Math.abs(myLat) > data.halfWidth) targetSpeed *= 0.7
+    if (Math.abs(myLat) > data.halfWidth - AI_TUNING.edgeSoft) targetSpeed *= 0.85
+    if (Math.abs(myLat) > data.halfWidth + AI_TUNING.edgeHard) targetSpeed *= 0.7
 
     // Nitro: boost on a clear straight while there is speed room under any
     // traffic cap. The profile still limits corner and traffic speeds.
     this.nitroCooldown = Math.max(0, this.nitroCooldown - dt)
-    const straightAhead = Math.abs(raceLine.curvatureAt(sIdx + Math.max(14, speed * 0.9) / stepM)) < 0.007
-    const straightHere = Math.abs(raceLine.curvatureAt(sIdx + 8 / stepM)) < 0.007 && straightAhead
-    const fastEnough = speed > 14 && targetSpeed >= this.capability.topSpeed * this.topFactor * 0.72
+    const nitroCurv = AI_TUNING.nitroMaxCurv
+    const straightAhead = Math.abs(raceLine.curvatureAt(sIdx + Math.max(14, speed * AI_TUNING.nitroLookTime) / stepM)) < nitroCurv
+    const straightHere = Math.abs(raceLine.curvatureAt(sIdx + AI_TUNING.nitroLookNear / stepM)) < nitroCurv && straightAhead
+    const fastEnough = speed > AI_TUNING.nitroMinSpeed && targetSpeed >= this.capability.topSpeed * this.topFactor * AI_TUNING.nitroTopFrac
     const openRoad = !avoidNow && !yieldNow && !launching && speedCap > speed + 2.5
     const wantsNitro =
       this.nitroSkill > 0.05 &&
@@ -761,7 +775,7 @@ export class AIDriver {
       this.vehicle.forwardSpeed > 0
     const nitroNow = this.nitro.update(dt, wantsNitro)
     if (this.nitroWasActive && !nitroNow) {
-      this.nitroCooldown = NITRO.aiCooldownMin + (1 - this.nitroSkill) * NITRO.aiCooldownRange
+      this.nitroCooldown = (NITRO.aiCooldownMin + (1 - this.nitroSkill) * NITRO.aiCooldownRange) * AI_TUNING.nitroCooldownMul
     }
     this.nitroWasActive = nitroNow
     // Nitro adds top-speed headroom: let the car run to the boosted limit on a
