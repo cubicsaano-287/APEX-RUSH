@@ -1,4 +1,5 @@
-import { clamp, gearForSpeed, RPM_IDLE, RPM_MAX, rpmForState } from '../utils'
+import { clamp, RPM_IDLE, RPM_MAX } from '../utils'
+import { gearForSpeed, rpmForGear } from '../gearbox'
 import { AmbienceAudio } from './AmbienceAudio'
 import { DriveAudio } from './DriveAudio'
 import { EngineAudio } from './EngineAudio'
@@ -48,6 +49,9 @@ export interface AudioTelemetry {
   latAccel: number
   nitroActive: boolean
   nitroPower: number
+  /** Gear label and continuous rpm from the shared gearbox. */
+  gear?: string
+  rpm?: number
   racing: boolean
   paused: boolean
 }
@@ -617,10 +621,16 @@ export class AudioManager {
     const nitroTau = nitroTarget > this.nitroSmooth ? 0.06 : 0.14
     this.nitroSmooth += (nitroTarget - this.nitroSmooth) * (1 - Math.exp(-dt / nitroTau))
 
-    // ----- gear / rpm
-    const gear = gearForSpeed(telemetry.speedMph)
-    let target = rpmForState(telemetry.speedMph, telemetry.throttle, gear)
-    if (telemetry.racing) target += this.nitroSmooth * 650
+    // ----- gear / rpm (shared gearbox rpm when provided by the game)
+    const hasGearbox = typeof telemetry.rpm === 'number' && Number.isFinite(telemetry.rpm)
+    const gear = telemetry.gear ?? gearForSpeed(telemetry.speedMph)
+    let target: number
+    if (hasGearbox) {
+      target = telemetry.rpm as number
+    } else {
+      target = rpmForGear(telemetry.speedMph, gear)
+      if (telemetry.racing && gear !== 'N' && gear !== 'R') target += this.nitroSmooth * 300
+    }
     target = clamp(target, RPM_IDLE, RPM_MAX)
 
     if (!this.initialized) {
@@ -661,7 +671,9 @@ export class AudioManager {
     }
     this.gear = gear
     this.rpmTarget = target
-    const rpmTau = target < this.rpm ? 0.045 : 0.065
+    // The gearbox rpm is already continuous. A short audio-only follow smooths
+    // frame steps without hiding the real shift drop.
+    const rpmTau = hasGearbox ? (target < this.rpm ? 0.03 : 0.04) : target < this.rpm ? 0.045 : 0.065
     this.rpm += (target - this.rpm) * (1 - Math.exp(-dt / rpmTau))
 
     // ----- nitro transitions

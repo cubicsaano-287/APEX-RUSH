@@ -37,32 +37,6 @@ export function formatTime(ms: number | null): string {
   return `${minutes}:${seconds.toString().padStart(2, '0')}.${millis.toString().padStart(3, '0')}`
 }
 
-/** Top speed of each gear in MPH. Used for the gear and RPM display. */
-export const GEAR_MAX_MPH = [27, 45, 67, 89, 111, 134] as const
-
 export const RPM_IDLE = 950
 export const RPM_MAX = 8000
 export const RPM_REDLINE = 6900
-
-/** Gear shown on the HUD, derived from signed speed in MPH. */
-export function gearForSpeed(signedMph: number): string {
-  if (signedMph < -1) return 'R'
-  const v = Math.abs(signedMph)
-  if (v < 0.6) return 'N'
-  for (let i = 0; i < GEAR_MAX_MPH.length; i++) {
-    if (v < GEAR_MAX_MPH[i]) return String(i + 1)
-  }
-  return '6'
-}
-
-/** Engine speed (RPM) for the HUD tachometer. Simplified model, no clutch physics. */
-export function rpmForState(signedMph: number, throttle: number, gear: string): number {
-  const v = Math.abs(signedMph)
-  if (gear === 'N') return RPM_IDLE + throttle * 4200
-  if (gear === 'R') return RPM_IDLE + Math.min(1, v / 15) * 3200
-  const g = clamp(parseInt(gear, 10) - 1, 0, GEAR_MAX_MPH.length - 1)
-  const lo = g === 0 ? 0 : GEAR_MAX_MPH[g - 1]
-  const hi = GEAR_MAX_MPH[g]
-  const frac = clamp((v - lo) / (hi - lo), 0, 1)
-  return RPM_IDLE + throttle * 260 + frac * (7100 - RPM_IDLE)
-}

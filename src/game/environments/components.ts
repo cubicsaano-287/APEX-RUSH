@@ -1,9 +1,11 @@
 import * as THREE from 'three'
-import { seededRandom } from '../utils'
+import { clamp, seededRandom } from '../utils'
+import type { ClimateFrame } from '../weather/types'
 import { createSignTexture } from '../textures'
 import type { SceneryContext } from './types'
+import { TUNNEL_LENGTH, TUNNEL_SITES } from './tunnels'
 import {
-  createFacadeTexture,
+  createFacadeTextures,
   createNeonAtlas,
   createRockTexture,
   createWaterMaps,
@@ -1084,7 +1086,10 @@ interface Building {
 }
 
 /** Night city: instanced lit towers, far skyline, neon signs and roof beacons. */
-export function buildCity(ctx: SceneryContext, rng: Rng): (dt: number) => void {
+export function buildCity(
+  ctx: SceneryContext,
+  rng: Rng,
+): { update: (dt: number) => void; applyClimate: (frame: ClimateFrame) => void } {
   const { data } = ctx
   const n = data.count
   const c = center(ctx)
@@ -1138,12 +1143,12 @@ export function buildCity(ctx: SceneryContext, rng: Rng): (dt: number) => void {
     placed.push({ x, z, w, d, h, near: false, tint: tints[Math.floor(rng() * tints.length)] })
   }
 
-  const facadeTex = createFacadeTexture(ctx.anisotropy)
+  const facadeTex = createFacadeTextures(ctx.anisotropy)
   const facadeMat = new THREE.MeshStandardMaterial({
-    map: facadeTex,
+    map: facadeTex.day,
     emissive: 0xffffff,
-    emissiveMap: facadeTex,
-    emissiveIntensity: 1.55,
+    emissiveMap: facadeTex.day,
+    emissiveIntensity: 0,
     roughness: 0.42,
     metalness: 0.35,
     envMapIntensity: 0.7,
@@ -1177,6 +1182,7 @@ export function buildCity(ctx: SceneryContext, rng: Rng): (dt: number) => void {
 
   // Rooftop antennas and red aircraft beacons on the skyline.
   const tall = placed.filter((b) => !b.near && b.h > 92).slice(0, 34)
+  let beaconMat: THREE.MeshStandardMaterial | null = null
   if (tall.length > 0) {
     const mastGeo = new THREE.CylinderGeometry(0.12, 0.28, 1, 5)
     mastGeo.translate(0, 0.5, 0)
@@ -1185,16 +1191,13 @@ export function buildCity(ctx: SceneryContext, rng: Rng): (dt: number) => void {
       new THREE.MeshStandardMaterial({ color: 0x3c4460, roughness: 0.5, metalness: 0.5 }),
       tall.length,
     )
-    const beacons = new THREE.InstancedMesh(
-      new THREE.SphereGeometry(0.42, 7, 5),
-      new THREE.MeshStandardMaterial({
-        color: 0x2a0202,
-        emissive: 0xff3524,
-        emissiveIntensity: 5.5,
-        roughness: 0.4,
-      }),
-      tall.length,
-    )
+    beaconMat = new THREE.MeshStandardMaterial({
+      color: 0x2a0202,
+      emissive: 0xff3524,
+      emissiveIntensity: 5.5,
+      roughness: 0.4,
+    })
+    const beacons = new THREE.InstancedMesh(new THREE.SphereGeometry(0.42, 7, 5), beaconMat, tall.length)
     tall.forEach((b, i) => {
       const mh = 5 + rng() * 12
       dummy.position.set(b.x, b.h - 0.05, b.z)
@@ -1291,26 +1294,38 @@ export function buildCity(ctx: SceneryContext, rng: Rng): (dt: number) => void {
   }
 
   let time = 0
-  return (dt: number) => {
-    time += Math.min(dt, 0.05)
-    const pulse = 1.82 + 0.13 * Math.sin(time * 2.4) + 0.05 * Math.sin(time * 9.7)
-    signMat.emissiveIntensity = pulse
+  let signGlow = 1
+  const applyClimate = (frame: ClimateFrame): void => {
+    // Lights rises at night, at sunset and in heavy rain. Windows and neon dim by day.
+    const glow = clamp(frame.lights, 0, 1)
+    const map = glow >= 0.5 ? facadeTex.night : facadeTex.day
+    if (facadeMat.map !== map) {
+      facadeMat.map = map
+      facadeMat.emissiveMap = map
+      facadeMat.needsUpdate = true
+    }
+    facadeMat.emissiveIntensity = 1.55 * glow
+    if (beaconMat) beaconMat.emissiveIntensity = 0.35 + 5.15 * glow
+    const signLevel = 0.2 + 0.8 * glow
+    signMat.color.setScalar(signLevel)
+    signGlow = 0.25 + 0.75 * glow
+    signMat.emissiveIntensity = (1.82 + 0.13 * Math.sin(time * 2.4) + 0.05 * Math.sin(time * 9.7)) * signGlow
+  }
+  return {
+    update(dt: number) {
+      time += Math.min(dt, 0.05)
+      const pulse = 1.82 + 0.13 * Math.sin(time * 2.4) + 0.05 * Math.sin(time * 9.7)
+      signMat.emissiveIntensity = pulse * signGlow
+    },
+    applyClimate,
   }
 }
 
 // ------------------------------------------------------------------- tunnels
 
-interface TunnelSite {
-  idx: number
-  label: string
-}
-
 /** Stone portal gateways with short lit tunnel sections for the mountain pass. */
 export function buildTunnels(ctx: SceneryContext): void {
-  const sites: TunnelSite[] = [
-    { idx: 170, label: 'TUNNEL • SECTOR 03' },
-    { idx: 565, label: 'TUNNEL • SECTOR 09' },
-  ].slice(0, ctx.env.scenery.tunnels)
+  const sites = TUNNEL_SITES.slice(0, ctx.env.scenery.tunnels)
   if (sites.length === 0) return
   const { data, anisotropy, env } = ctx
   const rockTex = createRockTexture(anisotropy)
@@ -1335,7 +1350,7 @@ export function buildTunnels(ctx: SceneryContext): void {
     emissiveIntensity: 3.0,
     roughness: 0.4,
   })
-  const L = 16
+  const L = TUNNEL_LENGTH
   for (let si = 0; si < sites.length; si++) {
     const site = sites[si]
     const idx = site.idx

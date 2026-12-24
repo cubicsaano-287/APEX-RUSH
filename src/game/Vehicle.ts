@@ -6,6 +6,7 @@ import type { Input } from './Input'
 import type { TrackData } from './trackData'
 import type { EffectiveVehicleTuning, VehicleTuning } from './vehicles/types'
 import { withTuningDefaults } from './vehicles/upgrades'
+import { Gearbox } from './gearbox'
 import { clamp, lerp, smooth } from './utils'
 
 /** Untuned Kestrel setup: reproduces the original prototype handling. */
@@ -30,6 +31,8 @@ export class Vehicle {
   readonly position = new THREE.Vector3()
   readonly quaternion = new THREE.Quaternion()
   readonly velocity = new THREE.Vector3()
+  /** Gear selector and continuous RPM, shared by the HUD and engine audio. */
+  readonly gearbox = new Gearbox()
 
   trackIndex = 0
   steer = 0
@@ -47,6 +50,8 @@ export class Vehicle {
 
   private hint = 0
   private prevStepSpeed = 0
+  private gearThrottle = 0
+  private gearBoost = 0
   private rearGripMul = 1
   private driftHold = 0
   private roll = 0
@@ -152,6 +157,9 @@ export class Vehicle {
     this.yawAngle = yaw
     this.velocity.set(0, 0, 0)
     this.forwardSpeed = 0
+    this.gearThrottle = 0
+    this.gearBoost = 0
+    this.gearbox.reset()
     this.model.setTilt(0, 0)
     this.position.set(p.x, p.y, p.z)
     this.quaternion.copy(q)
@@ -190,6 +198,8 @@ export class Vehicle {
     const steerIn = frozen ? 0 : input.steer
     const handbrake = !frozen && input.handbrake
     const boost = frozen ? 0 : clamp(nitro, 0, 1)
+    this.gearThrottle = frozen ? 0 : throttle
+    this.gearBoost = boost
 
     // Steering with speed-sensitive limit and smoothing. steerScale comes from
     // the driving setting (touring / standard / sharp).
@@ -373,6 +383,14 @@ export class Vehicle {
     this.prevStepSpeed = this.forwardSpeed
     this.trackIndex = track.nearestIndex(t.x, t.z, this.hint)
     this.hint = this.trackIndex
+    // Gearbox runs at the fixed physics rate so HUD and audio share one RPM curve.
+    this.gearbox.update(
+      this.fixedDt,
+      this.forwardSpeed * 2.23694,
+      this.gearThrottle,
+      this.gearBoost,
+      this.tuning.topSpeedMul,
+    )
   }
 
   /** Update the visual model (call once per rendered frame). */

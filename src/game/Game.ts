@@ -16,6 +16,7 @@ import { AudioPanel } from './audio/AudioPanel'
 import { EnvironmentSwitcher } from './EnvironmentSwitcher'
 import { getEnvironment, resolveInitialEnvironmentId } from './environments'
 import type { EnvironmentConfig } from './environments'
+import { tunnelZonesFor } from './environments/tunnels'
 import { ClimateSystem, type ClimateOverrides } from './weather/ClimateSystem'
 import { RainSystem } from './weather/RainSystem'
 import { ClimatePanel } from './weather/ClimatePanel'
@@ -98,6 +99,7 @@ export class Game {
     this.physics.timestep = FIXED_DT
 
     this.data = new TrackData()
+    this.rain.setTunnelZones(tunnelZonesFor(this.environment, this.data))
     this.track = new Track(this.data, this.physics, this.world.scene, this.world.maxAnisotropy, this.environment)
     // Garage selection drives physics tuning, paint, wheels and race number.
     const selectedVehicle = getSelectedVehicle()
@@ -334,6 +336,8 @@ export class Game {
       latAccel: this.vehicle.latAccel,
       nitroActive: this.nitro.active,
       nitroPower: this.nitro.power,
+      gear: this.vehicle.gearbox.label,
+      rpm: this.vehicle.gearbox.rpm,
       racing,
       paused: this.paused,
     })
@@ -355,6 +359,8 @@ export class Game {
       nitro: this.nitro.ratio,
       nitroActive: this.nitro.active,
       nitroPower: this.nitro.power,
+      gear: this.vehicle.gearbox.label,
+      rpm: this.vehicle.gearbox.rpm,
     })
   }
 

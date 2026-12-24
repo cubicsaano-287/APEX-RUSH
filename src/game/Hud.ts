@@ -1,15 +1,8 @@
 import { RACE } from './config'
 import type { TrackData } from './trackData'
 import type { EnvironmentConfig } from './environments/types'
-import {
-  clamp,
-  formatTime,
-  gearForSpeed,
-  rpmForState,
-  RPM_IDLE,
-  RPM_MAX,
-  RPM_REDLINE,
-} from './utils'
+import { clamp, formatTime, RPM_IDLE, RPM_MAX, RPM_REDLINE } from './utils'
+import { gearForSpeed, rpmForGear } from './gearbox'
 
 export interface HudState {
   /** Signed forward speed in miles per hour. */
@@ -35,6 +28,10 @@ export interface HudState {
   nitroActive: boolean
   /** Smoothed boost power, 0..1, for the edge glow. */
   nitroPower: number
+  /** Gear label from the shared gearbox (optional fallback computes it). */
+  gear?: string
+  /** Continuous engine rpm from the shared gearbox. */
+  rpm?: number
 }
 
 const CX = 130
@@ -349,15 +346,15 @@ export class Hud {
     this.gaugeArc.style.strokeDashoffset = String(ARC_LEN * (1 - t))
     this.needleEl.setAttribute('transform', `rotate(${-135 + t * SWEEP} ${CX} ${CY})`)
 
-    const gear = gearForSpeed(s.speedMph)
+    const gear = s.gear ?? gearForSpeed(s.speedMph)
     if (gear !== this.lastGear) {
       this.lastGear = gear
       this.gearEl.textContent = gear
     }
 
-    // Tachometer
-    const rpmTarget = clamp(rpmForState(s.speedMph, s.throttle, gear), RPM_IDLE, RPM_MAX)
-    this.rpmSmooth += (rpmTarget - this.rpmSmooth) * 0.4
+    // Tachometer: the gearbox rpm is already continuous; this only softens display steps.
+    const rpmTarget = clamp(s.rpm ?? rpmForGear(s.speedMph, gear), RPM_IDLE, RPM_MAX)
+    this.rpmSmooth += (rpmTarget - this.rpmSmooth) * 0.5
     const rpmShown = Math.round(this.rpmSmooth / 10) * 10
     if (rpmShown !== this.lastRpm) {
       this.lastRpm = rpmShown

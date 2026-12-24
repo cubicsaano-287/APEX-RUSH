@@ -1,6 +1,5 @@
 import './style.css'
 import './menu.css'
-import { Game } from './game/Game'
 import { AudioManager } from './game/audio/AudioManager'
 import { getSave } from './game/menu/save'
 import { MainMenu } from './game/menu/MainMenu'
@@ -20,8 +19,12 @@ function showFatal(): void {
   container!.appendChild(fatal)
 }
 
-/** Build the game canvas, start the race and expose the debug handle. */
-function launchGame(): void {
+/**
+ * Build the game canvas, load the game module on demand, start the race and
+ * expose the debug handle. The dynamic import keeps Rapier WASM and the racing
+ * scene code out of the first menu download.
+ */
+async function launchGame(): Promise<void> {
   let canvas = container!.querySelector<HTMLCanvasElement>('#game-canvas')
   if (canvas) canvas.remove()
   if (!canvas) {
@@ -32,6 +35,7 @@ function launchGame(): void {
   }
   const g = getSave().settings.graphics
   try {
+    const { Game } = await import('./game/Game')
     const game = new Game(container!, canvas, undefined, {
       audio,
       climate: {
@@ -53,12 +57,10 @@ function launchGame(): void {
 
 if (directPlay) {
   // Deep link for tests and tools: ?play=1 boots straight into Endless Drive.
-  try {
-    launchGame()
-  } catch (err) {
+  launchGame().catch((err) => {
     console.error(err)
     showFatal()
-  }
+  })
 } else {
   try {
     const menu = new MainMenu(container, audio, { startGame: launchGame })

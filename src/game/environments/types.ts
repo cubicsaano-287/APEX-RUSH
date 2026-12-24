@@ -1,5 +1,6 @@
 import type * as THREE from 'three'
 import type { TrackData } from '../trackData'
+import type { ClimateFrame } from '../weather/types'
 
 /** IDs of the selectable racing environments. */
 export type EnvironmentId = 'coastal' | 'neon' | 'desert' | 'mountain' | 'tropical'
@@ -237,4 +238,6 @@ export interface SceneryContext {
 export interface EnvironmentHandle {
   /** Per-frame animation hook (water scroll, neon pulse). */
   update(dt: number): void
+  /** Optional time-of-day hook for lights that must follow daylight. */
+  applyClimate?: (frame: ClimateFrame) => void
 }

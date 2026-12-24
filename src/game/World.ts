@@ -119,8 +119,8 @@ export class World {
       powerPreference: 'high-performance',
     })
     this.renderer.shadowMap.enabled = true
-    // Softer shadow edges on desktop; the cheaper filter on touch devices.
-    this.renderer.shadowMap.type = this.coarse ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap
+    // PCFShadowMap is the supported filter in current three.js (PCFSoft was removed).
+    this.renderer.shadowMap.type = THREE.PCFShadowMap
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = env.sky.exposure
     this.renderer.outputColorSpace = THREE.SRGBColorSpace

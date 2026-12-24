@@ -222,13 +222,29 @@ export class ChaseCamera {
           wantClear = clamp((allowed - 0.45) / full, 0.05, 1)
         }
       }
+      // Low ray at barrier height. The 3D ray can pass over a low barrier near
+      // the camera, so this check keeps the camera inside the track walls.
+      const lowX = carX - dirX * 0.5
+      const lowZ = carZ - dirZ * 0.5
+      const lx = camX - lowX
+      const lz = camZ - lowZ
+      const hFull = Math.hypot(lx, lz)
+      if (hFull > 0.01) {
+        this.tmpFrom.set(lowX, carY + 0.95, lowZ)
+        this.tmpDir.set(lx / hFull, 0, lz / hFull)
+        const allowedLow = this.obstacleQuery(this.tmpFrom, this.tmpDir, hFull + 0.6)
+        const lowClear = clamp((allowedLow - 0.45) / hFull, 0.05, 1)
+        if (lowClear < wantClear) wantClear = lowClear
+      }
     }
     if (snap) {
       this.clearance = wantClear
       this.overhead = wantOverhead
     } else {
-      const kClear = smooth(wantClear < this.clearance ? 26 : 4.5, dt)
+      const kClear = smooth(wantClear < this.clearance ? 45 : 4.5, dt)
       this.clearance += (wantClear - this.clearance) * kClear
+      // Never let smoothing lag behind a new wall: pull in at once, ease out slowly.
+      if (wantClear < this.clearance) this.clearance = wantClear
       const kOver = smooth(wantOverhead > this.overhead ? 16 : 4.0, dt)
       this.overhead += (wantOverhead - this.overhead) * kOver
     }

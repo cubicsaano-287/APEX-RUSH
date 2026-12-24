@@ -47,5 +47,7 @@ export function rememberEnvironment(id: EnvironmentId): void {
 export function environmentUrl(id: EnvironmentId): string {
   const url = new URL(window.location.href)
   url.searchParams.set('env', id)
+  // The switcher lives in the pause menu, so reload straight back into the race.
+  url.searchParams.set('play', '1')
   return url.toString()
 }

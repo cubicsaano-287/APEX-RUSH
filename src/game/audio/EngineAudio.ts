@@ -203,12 +203,13 @@ export class EngineAudio {
     // Idle lope and a tiny amount of high-rpm flutter.
     this.lopePhase += dt * Math.PI * 2 * (1.05 + rpmNorm * 2.4)
     const lope = Math.sin(this.lopePhase)
-    this.dip *= Math.exp(-dt / 0.03)
+    this.dip *= Math.exp(-dt / 0.04)
 
-    setParam(this.growlA.frequency, firing, now, 0.025)
-    setParam(this.growlB.frequency, firing * 1.006, now, 0.025)
-    setParam(this.sub.frequency, firing * 0.5, now, 0.03)
-    setParam(this.intake.frequency, firing * 2, now, 0.025)
+    // Slightly longer frequency follow keeps pitch changes continuous through shifts.
+    setParam(this.growlA.frequency, firing, now, 0.035)
+    setParam(this.growlB.frequency, firing * 1.006, now, 0.035)
+    setParam(this.sub.frequency, firing * 0.5, now, 0.04)
+    setParam(this.intake.frequency, firing * 2, now, 0.035)
 
     const cutoff = 260 + rpmNorm * 2300 + driveLoad * 1100 + nitro * 900
     setParam(this.exhaustFilter.frequency, cutoff, now, 0.04)
@@ -230,7 +231,7 @@ export class EngineAudio {
 
     // Master output of the engine voice, with idle wobble and shift dip.
     const wobble = 1 + 0.045 * lope * (1 - driveLoad * 0.55)
-    const outGain = 0.86 * (0.72 + 0.28 * rpmNorm) * wobble * (1 - 0.45 * this.dip)
+    const outGain = 0.86 * (0.72 + 0.28 * rpmNorm) * wobble * (1 - 0.32 * this.dip)
     setParam(this.out.gain, outGain, now, 0.04)
 
     this.last = {

@@ -188,66 +188,102 @@ export function createUrbanGroundTexture(anisotropy: number): THREE.CanvasTextur
   return finish(c, anisotropy)
 }
 
-/** Night-time skyscraper facade with lit windows. Used as map and emissive map. */
-export function createFacadeTexture(anisotropy: number): THREE.CanvasTexture {
-  const w = 256
-  const h = 512
-  const rng = seededRandom(1301)
-  const [c, ctx] = canvas(w, h)
-  const bg = ctx.createLinearGradient(0, 0, 0, h)
-  bg.addColorStop(0, '#0b1020')
-  bg.addColorStop(0.6, '#080c18')
-  bg.addColorStop(1, '#060810')
-  ctx.fillStyle = bg
-  ctx.fillRect(0, 0, w, h)
-
-  // Vertical structural fins.
-  ctx.fillStyle = 'rgba(3,5,10,0.85)'
-  for (let x = 0; x < w; x += 42) ctx.fillRect(x, 0, 5, h)
-
-  const cols = 6
-  const rows = 16
-  const cw = w / cols
-  const ch = h / rows
-  const lit = ['#ffdca4', '#ffeac8', '#a9dcff', '#7fd6ff', '#ff9fd8', '#c9b3ff', '#fff6e0']
-  for (let r = 0; r < rows; r++) {
-    for (let col = 0; col < cols; col++) {
-      const x = col * cw + 7
-      const y = r * ch + 7
-      const ww = cw - 14
-      const wh = ch - 14
-      const on = rng() < 0.46
-      if (on) {
-        const colHex = lit[Math.floor(rng() * lit.length)]
-        ctx.fillStyle = colHex
-        ctx.globalAlpha = 0.55 + rng() * 0.45
-        ctx.fillRect(x, y, ww, wh)
-        // Desk / blind shadow lines inside some windows.
-        ctx.globalAlpha = 0.22
-        ctx.fillStyle = '#08101c'
-        if (rng() < 0.5) ctx.fillRect(x, y, ww, wh * (0.25 + rng() * 0.35))
-        if (rng() < 0.35) ctx.fillRect(x + ww * 0.45, y, ww * 0.12, wh)
-      } else {
-        ctx.globalAlpha = 1
-        ctx.fillStyle = rng() < 0.5 ? '#0e1830' : '#101d38'
-        ctx.fillRect(x, y, ww, wh)
-        ctx.fillStyle = 'rgba(70,120,190,0.18)'
-        ctx.fillRect(x, y, ww, wh * 0.3)
-      }
+/** Skyscraper facade textures: unlit glass by day, lit windows by night. */
+export function createFacadeTextures(anisotropy: number): { day: THREE.CanvasTexture; night: THREE.CanvasTexture } {
+  const paint = (mode: 'day' | 'night'): THREE.CanvasTexture => {
+    const w = 256
+    const h = 512
+    const rng = seededRandom(1301)
+    const [c, ctx] = canvas(w, h)
+    const bg = ctx.createLinearGradient(0, 0, 0, h)
+    if (mode === 'night') {
+      bg.addColorStop(0, '#0b1020')
+      bg.addColorStop(0.6, '#080c18')
+      bg.addColorStop(1, '#060810')
+    } else {
+      bg.addColorStop(0, '#3b4c66')
+      bg.addColorStop(0.6, '#2a3a52')
+      bg.addColorStop(1, '#1f2c40')
     }
-    // Floor band.
-    ctx.globalAlpha = 0.5
-    ctx.fillStyle = '#05070d'
-    ctx.fillRect(0, r * ch, w, 3)
+    ctx.fillStyle = bg
+    ctx.fillRect(0, 0, w, h)
+
+    // Vertical structural fins.
+    ctx.fillStyle = mode === 'night' ? 'rgba(3,5,10,0.85)' : 'rgba(16,24,38,0.75)'
+    for (let x = 0; x < w; x += 42) ctx.fillRect(x, 0, 5, h)
+
+    const cols = 6
+    const rows = 16
+    const cw = w / cols
+    const ch = h / rows
+    const lit = ['#ffdca4', '#ffeac8', '#a9dcff', '#7fd6ff', '#ff9fd8', '#c9b3ff', '#fff6e0']
+    for (let r = 0; r < rows; r++) {
+      for (let col = 0; col < cols; col++) {
+        const x = col * cw + 7
+        const y = r * ch + 7
+        const ww = cw - 14
+        const wh = ch - 14
+        const on = rng() < 0.46
+        if (on) {
+          // Consume the same random values in both modes so the layout matches.
+          const colHex = lit[Math.floor(rng() * lit.length)]
+          const hasBlind = rng() < 0.5
+          const hasMullion = rng() < 0.35
+          const blindFrac = 0.25 + rng() * 0.35
+          if (mode === 'night') {
+            ctx.fillStyle = colHex
+            ctx.globalAlpha = 0.75
+            ctx.fillRect(x, y, ww, wh)
+            ctx.globalAlpha = 0.22
+            ctx.fillStyle = '#08101c'
+            if (hasBlind) ctx.fillRect(x, y, ww, wh * blindFrac)
+            if (hasMullion) ctx.fillRect(x + ww * 0.45, y, ww * 0.12, wh)
+          } else {
+            // Daylight: unlit glass with a soft sky reflection, no warm glow.
+            ctx.globalAlpha = 1
+            ctx.fillStyle = '#334a66'
+            ctx.fillRect(x, y, ww, wh)
+            ctx.fillStyle = 'rgba(150,190,235,0.24)'
+            ctx.fillRect(x, y, ww, wh * 0.34)
+            ctx.fillStyle = 'rgba(18,28,44,0.35)'
+            if (hasBlind) ctx.fillRect(x, y, ww, wh * blindFrac)
+            if (hasMullion) ctx.fillRect(x + ww * 0.45, y, ww * 0.12, wh)
+          }
+        } else {
+          const which = rng() < 0.5
+          ctx.globalAlpha = 1
+          if (mode === 'night') {
+            ctx.fillStyle = which ? '#0e1830' : '#101d38'
+            ctx.fillRect(x, y, ww, wh)
+            ctx.fillStyle = 'rgba(70,120,190,0.18)'
+          } else {
+            ctx.fillStyle = which ? '#243349' : '#2b3d56'
+            ctx.fillRect(x, y, ww, wh)
+            ctx.fillStyle = 'rgba(150,190,235,0.14)'
+          }
+          ctx.fillRect(x, y, ww, wh * 0.3)
+        }
+      }
+      // Floor band.
+      ctx.globalAlpha = 0.5
+      ctx.fillStyle = mode === 'night' ? '#05070d' : '#1b2638'
+      ctx.fillRect(0, r * ch, w, 3)
+    }
+    ctx.globalAlpha = 1
+    // Rooftop crown strip.
+    const top = ctx.createLinearGradient(0, 0, 0, 26)
+    if (mode === 'night') {
+      top.addColorStop(0, '#1a2444')
+      top.addColorStop(1, 'rgba(10,14,26,0)')
+    } else {
+      top.addColorStop(0, '#5a6c85')
+      top.addColorStop(1, 'rgba(42,56,76,0)')
+    }
+    ctx.fillStyle = top
+    ctx.fillRect(0, 0, w, 26)
+    return finish(c, anisotropy)
   }
-  ctx.globalAlpha = 1
-  // Rooftop crown strip and a few bright accent windows.
-  const top = ctx.createLinearGradient(0, 0, 0, 26)
-  top.addColorStop(0, '#1a2444')
-  top.addColorStop(1, 'rgba(10,14,26,0)')
-  ctx.fillStyle = top
-  ctx.fillRect(0, 0, w, 26)
-  return finish(c, anisotropy)
+  return { day: paint('day'), night: paint('night') }
 }
 
 export const NEON_SIGN_BRANDS: ReadonlyArray<{ text: string; color: string; glow: string; sub: string }> = [

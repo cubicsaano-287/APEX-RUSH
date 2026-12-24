@@ -160,8 +160,8 @@ function keyRows(preset: ControlPreset): Array<[string, string]> {
 }
 
 interface MainMenuCallbacks {
-  /** Build and start the game. Throw when the game cannot start. */
-  startGame: () => void
+  /** Build and start the game. May load the game module on demand. */
+  startGame: () => void | Promise<void>
 }
 
 /**
@@ -1574,7 +1574,7 @@ export class MainMenu {
       fill.style.width = '88%'
       await wait(80)
 
-      this.callbacks.startGame()
+      await this.callbacks.startGame()
       this.active = false
       fill.style.width = '100%'
       title.textContent = 'GREEN FLAG'

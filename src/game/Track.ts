@@ -114,6 +114,7 @@ export class Track {
   private readonly crowdMat: THREE.MeshStandardMaterial
   private readonly orangeMat: THREE.MeshStandardMaterial
   private envUpdate: (dt: number) => void = () => {}
+  private envApplyClimate: (frame: ClimateFrame) => void = () => {}
   private roadMat!: THREE.MeshStandardMaterial
   private roadWetMat!: THREE.MeshStandardMaterial
   private roadWetFilm!: THREE.Mesh
@@ -217,6 +218,8 @@ export class Track {
       this.mats.glow.emissiveIntensity = tm.glowIntensity * (1 + lights * 0.9)
       const flood = frame.quality === 'high' ? lights * 110 : 0
       for (const light of this.floodLights) light.intensity = flood
+      // Scenery lights that must follow daylight (city windows and neon signs).
+      this.envApplyClimate(frame)
     }
   }
 
@@ -237,6 +240,7 @@ export class Track {
     }
     const handle = buildEnvironment(ctx)
     this.envUpdate = handle.update
+    this.envApplyClimate = handle.applyClimate ?? (() => {})
   }
 
   /** True when a point is clear of the track corridor and all venue zones. */

@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { EnvironmentConfig } from '../environments/types'
+import type { TunnelZone } from '../environments/tunnels'
 import type { ClimateFrame } from './types'
 
 const RAIN_VERTEX = /* glsl */ `
@@ -58,6 +59,8 @@ export class RainSystem {
   private readonly total: number
   private drawn: number
   private time = 0
+  private tunnels: TunnelZone[] = []
+  private shelter = 0
 
   constructor(scene: THREE.Scene, env: EnvironmentConfig) {
     this.total = Math.max(240, env.weather.rain.drops)
@@ -113,6 +116,25 @@ export class RainSystem {
     scene.add(this.mesh)
   }
 
+  /** Tunnel volumes where rain is sheltered by a roof. */
+  setTunnelZones(zones: TunnelZone[]): void {
+    this.tunnels = zones
+  }
+
+  /** True when a point is under a tunnel roof. */
+  private isSheltered(p: THREE.Vector3): boolean {
+    for (const t of this.tunnels) {
+      if (p.y >= t.height) continue
+      const dx = p.x - t.x
+      const dz = p.z - t.z
+      const along = dx * t.dirX + dz * t.dirZ
+      if (Math.abs(along) > t.halfLength) continue
+      const lateral = dx * t.leftX + dz * t.leftZ
+      if (Math.abs(lateral) <= t.halfWidth) return true
+    }
+    return false
+  }
+
   /** Apply the current climate frame. dt = 0 freezes the streaks. */
   update(dt: number, camera: THREE.Camera, frame: ClimateFrame, env: EnvironmentConfig): void {
     const r = env.weather.rain
@@ -122,7 +144,16 @@ export class RainSystem {
       this.drawn = wantDrawn
       this.mesh.geometry.setDrawRange(0, wantDrawn * 2)
     }
-    const opacity = frame.rain * r.opacity * (low ? 0.9 : 1)
+    // Fade all rain out while the view is under a tunnel roof.
+    const sheltered = this.tunnels.length > 0 && this.isSheltered(camera.position)
+    const target = sheltered ? 1 : 0
+    if (dt > 0) {
+      const rate = target > this.shelter ? 12 : 5
+      this.shelter += (target - this.shelter) * (1 - Math.exp(-dt * rate))
+      if (this.shelter < 0.002) this.shelter = 0
+      if (this.shelter > 0.998) this.shelter = 1
+    }
+    const opacity = frame.rain * r.opacity * (low ? 0.9 : 1) * (1 - this.shelter)
     this.mesh.visible = opacity > 0.006 && frame.rain > 0.01
     if (!this.mesh.visible) return
     this.time += dt
@@ -137,7 +168,12 @@ export class RainSystem {
   }
 
   get dropsDrawn(): number {
-    return this.mesh.visible ? this.drawn : 0
+    return this.mesh.visible ? Math.round(this.drawn * (1 - this.shelter)) : 0
+  }
+
+  /** 0..1: how strongly rain is currently hidden by a tunnel roof. */
+  get shelterFactor(): number {
+    return this.shelter
   }
 
   get particleSource(): string {

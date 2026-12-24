@@ -1,4 +1,5 @@
 import { seededRandom } from '../utils'
+import type { ClimateFrame } from '../weather/types'
 import type { EnvironmentHandle, SceneryContext } from './types'
 import {
   buildBoats,
@@ -35,6 +36,7 @@ export function buildEnvironment(ctx: SceneryContext): EnvironmentHandle {
   const env = ctx.env
   const rng = seededRandom(SEEDS[env.id] ?? 97)
   const updates: Array<(dt: number) => void> = []
+  const climateUpdates: Array<(frame: ClimateFrame) => void> = []
 
   // Water is built first so shoreline props sit correctly against it.
   updates.push(buildWater(ctx))
@@ -73,7 +75,9 @@ export function buildEnvironment(ctx: SceneryContext): EnvironmentHandle {
       break
     }
     case 'neon': {
-      updates.push(buildCity(ctx, rng))
+      const city = buildCity(ctx, rng)
+      updates.push(city.update)
+      climateUpdates.push(city.applyClimate)
       break
     }
     case 'desert': {
@@ -154,6 +158,9 @@ export function buildEnvironment(ctx: SceneryContext): EnvironmentHandle {
   return {
     update(dt: number): void {
       for (const fn of updates) fn(dt)
+    },
+    applyClimate(frame: ClimateFrame): void {
+      for (const fn of climateUpdates) fn(frame)
     },
   }
 }
