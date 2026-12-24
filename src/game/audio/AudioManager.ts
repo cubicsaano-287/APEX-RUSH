@@ -3,8 +3,8 @@ import { gearForSpeed, rpmForGear } from '../gearbox'
 import { AmbienceAudio } from './AmbienceAudio'
 import { DriveAudio } from './DriveAudio'
 import { EngineAudio } from './EngineAudio'
+import { isEngineProfileId, type EngineProfileId } from './engineProfiles'
 import {
-  createEngineWaves,
   createFxBuffers,
   createUiBuffers,
   makeNoiseBuffer,
@@ -186,6 +186,7 @@ export class AudioManager {
   private driveGate!: GainNode
 
   private engineAudio!: EngineAudio
+  private engineProfileId: EngineProfileId = 'flat4'
   private driveAudio!: DriveAudio
   private ambienceAudio!: AmbienceAudio
   private uiBuffers: UiBuffers | null = null
@@ -305,7 +306,7 @@ export class AudioManager {
     const pink = makeNoiseBuffer(ctx, 3.0, 1, 202, true)
     const crowd = makeNoiseBuffer(ctx, 3.6, 2, 303, true)
 
-    this.engineAudio = new EngineAudio(ctx, this.engineGate, createEngineWaves(ctx), white, pink)
+    this.engineAudio = new EngineAudio(ctx, this.engineGate, white, pink, this.engineProfileId)
     this.driveAudio = new DriveAudio(ctx, this.driveGate, white)
     this.ambienceAudio = new AmbienceAudio(ctx, this.environmentBus, white, pink, crowd, (pan) => this.playBird(pan))
     this.uiBuffers = createUiBuffers(ctx)
@@ -410,6 +411,17 @@ export class AudioManager {
     set(this.effectsBus.gain, this.settings.effects * 0.95, 0.035)
     set(this.environmentBus.gain, this.settings.environment * 0.9, 0.035)
     set(this.masterGain.gain, this.settings.muted ? 0 : this.settings.master, 0.025)
+  }
+
+  /** Change the engine voice (for example when a different car is selected). */
+  setEngineProfile(id: EngineProfileId): void {
+    if (!isEngineProfileId(id)) return
+    this.engineProfileId = id
+    if (this.engineAudio) this.engineAudio.setProfile(id)
+  }
+
+  get engineProfile(): EngineProfileId {
+    return this.engineProfileId
   }
 
   /** Update one or more volume/mute settings. Values are clamped to 0..1. */

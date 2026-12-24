@@ -20,6 +20,42 @@ export interface EngineWaves {
   intake: PeriodicWave
 }
 
+/** Harmonic recipe for the engine exhaust pulse trains. */
+export interface EngineWaveShape {
+  dark: number[]
+  hard: number[]
+  bank: number[]
+  sub: number[]
+  deep: number[]
+  intake: number[]
+  darkPhase: number
+  darkPhasePow: number
+  hardPhase: number
+  hardPhasePow: number
+  bankPhaseBase: number
+  bankPhasePow: number
+  intakePhaseBase: number
+  intakePhaseStep: number
+}
+
+/** Neutral smooth exhaust shape. Engine profiles override parts of this. */
+export const DEFAULT_ENGINE_WAVE_SHAPE: EngineWaveShape = {
+  dark: [1.0, 0.7, 0.5, 0.36, 0.27, 0.2, 0.145, 0.105, 0.075, 0.052, 0.036, 0.025, 0.017, 0.011, 0.007, 0.004],
+  hard: [1.0, 0.78, 0.62, 0.48, 0.38, 0.3, 0.23, 0.175, 0.132, 0.1, 0.075, 0.056, 0.042, 0.031, 0.023, 0.017, 0.012, 0.009],
+  bank: [1.0, 0.65, 0.42, 0.3, 0.2, 0.13, 0.085, 0.055, 0.035, 0.022, 0.014, 0.008],
+  sub: [1.0, 0.2, 0.09, 0.04, 0.02],
+  deep: [1.0, 0.28, 0.12, 0.05],
+  intake: [1.0, 0.38, 0.2, 0.1, 0.05, 0.025, 0.012],
+  darkPhase: 0.09,
+  darkPhasePow: 1.35,
+  hardPhase: 0.06,
+  hardPhasePow: 1.35,
+  bankPhaseBase: 0.35,
+  bankPhasePow: 1.2,
+  intakePhaseBase: 0.7,
+  intakePhaseStep: 0.25,
+}
+
 export interface UiBuffers {
   navigate: AudioBuffer
   click: AudioBuffer
@@ -112,38 +148,14 @@ function phasedWave(ctx: BaseAudioContext, amps: number[], phase: (n: number) =>
  * roll off quickly so the engine has body instead of buzz; the low-pass,
  * peaking and saturation stages in EngineAudio finish the exhaust voicing.
  */
-export function createEngineWaves(ctx: BaseAudioContext): EngineWaves {
+export function createEngineWaves(ctx: BaseAudioContext, shape: EngineWaveShape = DEFAULT_ENGINE_WAVE_SHAPE): EngineWaves {
   return {
-    pulseDark: phasedWave(
-      ctx,
-      [1.0, 0.7, 0.5, 0.36, 0.27, 0.2, 0.145, 0.105, 0.075, 0.052, 0.036, 0.025, 0.017, 0.011, 0.007, 0.004],
-      (n) => 0.09 * Math.pow(n, 1.35),
-    ),
-    pulseHard: phasedWave(
-      ctx,
-      [1.0, 0.78, 0.62, 0.48, 0.38, 0.3, 0.23, 0.175, 0.132, 0.1, 0.075, 0.056, 0.042, 0.031, 0.023, 0.017, 0.012, 0.009],
-      (n) => 0.06 * Math.pow(n, 1.35),
-    ),
-    pulseBank: phasedWave(
-      ctx,
-      [1.0, 0.65, 0.42, 0.3, 0.2, 0.13, 0.085, 0.055, 0.035, 0.022, 0.014, 0.008],
-      (n) => 0.35 + 0.14 * Math.pow(n, 1.2),
-    ),
-    sub: phasedWave(
-      ctx,
-      [1.0, 0.2, 0.09, 0.04, 0.02],
-      () => Math.PI / 2,
-    ),
-    deep: phasedWave(
-      ctx,
-      [1.0, 0.28, 0.12, 0.05],
-      () => Math.PI / 2,
-    ),
-    intake: phasedWave(
-      ctx,
-      [1.0, 0.38, 0.2, 0.1, 0.05, 0.025, 0.012],
-      (n) => 0.7 + 0.25 * n,
-    ),
+    pulseDark: phasedWave(ctx, shape.dark, (n) => shape.darkPhase * Math.pow(n, shape.darkPhasePow)),
+    pulseHard: phasedWave(ctx, shape.hard, (n) => shape.hardPhase * Math.pow(n, shape.hardPhasePow)),
+    pulseBank: phasedWave(ctx, shape.bank, (n) => shape.bankPhaseBase + shape.bankPhasePow * Math.pow(n, 1.2)),
+    sub: phasedWave(ctx, shape.sub, () => Math.PI / 2),
+    deep: phasedWave(ctx, shape.deep, () => Math.PI / 2),
+    intake: phasedWave(ctx, shape.intake, (n) => shape.intakePhaseBase + shape.intakePhaseStep * n),
   }
 }
 

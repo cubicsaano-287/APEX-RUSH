@@ -12,6 +12,7 @@ import { RaceField } from './RaceField'
 import { NitroSystem } from './NitroSystem'
 import { NitroEffects } from './NitroEffects'
 import { AudioManager } from './audio/AudioManager'
+import { engineProfileForVehicle } from './audio/engineProfiles'
 import { AudioPanel } from './audio/AudioPanel'
 import { EnvironmentSwitcher } from './EnvironmentSwitcher'
 import { getEnvironment, resolveInitialEnvironmentId } from './environments'
@@ -203,6 +204,8 @@ export class Game {
 
     // Audio: the menu shares this manager so volume changes apply everywhere.
     this.audio = options.audio ?? new AudioManager()
+    // Each car selects its own engine voice before the first engine update.
+    this.audio.setEngineProfile(engineProfileForVehicle(selectedVehicle.id))
     this.audioPanel = new AudioPanel(this.hud.pauseOverlay, this.audio, {
       onResume: () => this.setPaused(false),
       onExit: () => this.exitToMenu(),

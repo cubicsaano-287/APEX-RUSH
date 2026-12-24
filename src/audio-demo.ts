@@ -1,10 +1,12 @@
 import { EngineAudio, type EngineDebug } from './game/audio/EngineAudio'
-import { createEngineWaves, makeNoiseBuffer } from './game/audio/Synth'
+import { ENGINE_PROFILES, ENGINE_PROFILE_ORDER, type EngineProfileId } from './game/audio/engineProfiles'
+import { makeNoiseBuffer } from './game/audio/Synth'
 import { clamp, lerp } from './game/utils'
 
 interface StagePoint {
   rpm: number
   load: number
+  nitro?: number
 }
 
 interface DemoStage {
@@ -57,6 +59,22 @@ const STAGES: DemoStage[] = [
       rpm: lerp(4600, 6400, ease(clamp(u / 0.72, 0, 1))),
       load: lerp(0.55, 1, ease(clamp(u / 0.25, 0, 1))),
     }),
+  },
+  {
+    name: 'Nitro boost — full throttle',
+    detail: 'Full throttle with nitro from 5200 → 6600 rpm. Listen for the boost pitch and jet.',
+    duration: 2.8,
+    at: (u) => ({
+      rpm: lerp(5200, 6600, ease(clamp(u / 0.6, 0, 1))),
+      load: 1,
+      nitro: ease(clamp(u / 0.15, 0, 1)),
+    }),
+  },
+  {
+    name: 'Rev limiter — held at redline',
+    detail: 'Full throttle near 7,300 rpm. Hear this profile\'s limiter chop and buzz.',
+    duration: 2.4,
+    at: (u) => ({ rpm: 7300 + 60 * Math.sin(u * 18), load: 1, nitro: 0 }),
   },
   {
     name: 'Upshift — full-throttle pull',
@@ -146,6 +164,13 @@ const STYLE = `
 .aud-stage.on{background:#1a1410;border-color:#5a3522;color:#fff;}
 .aud-stage.on .num{background:#ff6b2c;color:#170a04;}
 .aud-stage .hint{margin-left:auto;color:#6f7784;font-size:11px;text-align:right;}
+.aud-profile-row{margin-top:18px;padding-top:16px;border-top:1px solid #1f232c;}
+.aud-profiles{display:flex;flex-wrap:wrap;gap:8px;margin-top:9px;}
+.aud-chip{appearance:none;border:1px solid #2d3340;border-radius:999px;padding:7px 12px;background:#12151c;color:#aab1bd;font:inherit;font-size:12px;font-weight:700;cursor:pointer;}
+.aud-chip:hover{border-color:#ff8a4c;color:#ffd0b8;}
+.aud-chip[aria-pressed="true"]{background:linear-gradient(180deg,#ff8a4c,#ff5a1f);border-color:#ff7a3c;color:#170a04;}
+.aud-chip:focus-visible{outline:2px solid #ffd0b8;outline-offset:2px;}
+.aud-profile-note{margin:10px 0 0;color:#9aa2ae;font-size:12.5px;line-height:1.45;}
 .aud-foot{color:#69717e;font-size:12px;text-align:center;max-width:820px;line-height:1.5;margin:0;}
 @media (max-width:560px){.aud-meters{grid-template-columns:1fr;}.aud-note{margin-left:0;}.aud-stage .hint{display:none;}}
 `
@@ -197,6 +222,11 @@ export function startAudioDemo(container: HTMLElement): void {
         <button type="button" class="aud-btn ghost" id="aud-stop" disabled>Stop</button>
         <p class="aud-note">Procedural synthesis only — no samples or recordings. Audio starts after you press Start. A stage click starts the engine at that stage.</p>
       </div>
+      <div class="aud-profile-row">
+        <div class="aud-phase">Engine profile</div>
+        <div class="aud-profiles" id="aud-profiles" role="group" aria-label="Engine profile"></div>
+        <p class="aud-profile-note" id="aud-profile-note"></p>
+      </div>
       <ol class="aud-stages" id="aud-stages"></ol>
     </section>
     <p class="aud-foot">Test bench only: this page drives EngineAudio directly and does not change the gearbox, vehicle physics or normal game flow.</p>
@@ -222,6 +252,33 @@ export function startAudioDemo(container: HTMLElement): void {
   const stopBtn = el<HTMLButtonElement>('aud-stop')
   const stagesEl = el('aud-stages')
   const scopeCtx = scope.getContext('2d')
+
+  const profileEl = el('aud-profiles')
+  const profileNote = el('aud-profile-note')
+  let activeProfile: EngineProfileId = 'flat4'
+  const profileButtons: HTMLButtonElement[] = []
+  for (const key of ENGINE_PROFILE_ORDER) {
+    const def = ENGINE_PROFILES[key]
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.className = 'aud-chip'
+    btn.dataset.profile = key
+    btn.textContent = def.label
+    btn.setAttribute('aria-pressed', String(key === activeProfile))
+    btn.addEventListener('click', () => {
+      activeProfile = key
+      engine?.setProfile(key)
+      updateProfileUI()
+    })
+    profileEl.appendChild(btn)
+    profileButtons.push(btn)
+  }
+  function updateProfileUI(): void {
+    for (const btn of profileButtons) btn.setAttribute('aria-pressed', String(btn.dataset.profile === activeProfile))
+    const def = ENGINE_PROFILES[activeProfile]
+    profileNote.textContent = `${def.label} — ${def.character}. Used by: ${def.vehicles}.`
+  }
+  updateProfileUI()
 
   const stageButtons: HTMLButtonElement[] = []
   STAGES.forEach((stage, i) => {
@@ -329,8 +386,8 @@ export function startAudioDemo(container: HTMLElement): void {
       updateStageUI()
     }
     const u = clamp(stageTime / stage.duration, 0, 1)
-    const { rpm, load } = stage.at(u)
-    engine.update(dt, rpm, load, 0)
+    const { rpm, load, nitro } = stage.at(u)
+    engine.update(dt, rpm, load, nitro ?? 0)
 
     const dbg: EngineDebug = engine.getDebug()
     rpmEl.textContent = String(Math.round(rpm))
@@ -371,7 +428,7 @@ export function startAudioDemo(container: HTMLElement): void {
         analyser = ctx.createAnalyser()
         analyser.fftSize = 2048
         analyser.smoothingTimeConstant = 0.6
-        engine = new EngineAudio(ctx, bus, createEngineWaves(ctx), white, pink)
+        engine = new EngineAudio(ctx, bus, white, pink, activeProfile)
         bus.connect(compressor).connect(master).connect(analyser).connect(ctx.destination)
         timeData = new Float32Array(analyser.fftSize)
       }
@@ -433,6 +490,7 @@ export function startAudioDemo(container: HTMLElement): void {
       const peak = analyser ? readPeak(analyser) : 0
       return {
         running,
+        engineProfile: activeProfile,
         stage: stageIdx,
         stageName: STAGES[stageIdx].name,
         stageTime,
