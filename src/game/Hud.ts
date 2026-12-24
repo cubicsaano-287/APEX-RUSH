@@ -1,5 +1,6 @@
 import { RACE } from './config'
 import type { TrackData } from './trackData'
+import type { EnvironmentConfig } from './environments/types'
 import {
   clamp,
   formatTime,
@@ -22,6 +23,18 @@ export interface HudState {
   carX: number
   carZ: number
   carYaw: number
+  /** Current race position (1 = first). */
+  position: number
+  /** Total number of cars in the race. */
+  fieldSize: number
+  /** Opponent markers drawn on the minimap. */
+  opponents: ReadonlyArray<{ x: number; z: number; color: string }>
+  /** Remaining nitro energy, 0..1. */
+  nitro: number
+  /** True while nitro is consuming energy and boosting. */
+  nitroActive: boolean
+  /** Smoothed boost power, 0..1, for the edge glow. */
+  nitroPower: number
 }
 
 const CX = 130
@@ -49,6 +62,8 @@ function arcPath(r: number, fromDeg: number, toDeg: number): string {
 export class Hud {
   private readonly root: HTMLDivElement
   private readonly lapNumEl: HTMLElement
+  private readonly posNumEl: HTMLElement
+  private readonly posTotalEl: HTMLElement
   private readonly lapTimeEl: HTMLElement
   private readonly bestEl: HTMLElement
   private readonly lastEl: HTMLElement
@@ -60,9 +75,18 @@ export class Hud {
   private readonly needleEl: SVGGElement
   private readonly gaugeArc: SVGPathElement
   private readonly countdownEl: HTMLElement
+  private readonly nitroBlockEl: HTMLElement
+  private readonly nitroBarEl: HTMLElement
+  private readonly nitroFillEl: HTMLElement
+  private readonly nitroPctEl: HTMLElement
+  private readonly nitroStateEl: HTMLElement
+  private readonly nitroFxEl: HTMLElement
   private readonly hintEl: HTMLElement
   private readonly pauseEl: HTMLElement
   private readonly camNameEl: HTMLElement
+  private readonly climateChipEl: HTMLElement
+  private readonly climateNameEl: HTMLElement
+  private lastClimate = ''
   private readonly mapCanvas: HTMLCanvasElement
   private readonly mapCtx: CanvasRenderingContext2D
   private readonly mapBg: HTMLCanvasElement
@@ -74,19 +98,27 @@ export class Hud {
   private lastSpeed = -1
   private lastGear = ''
   private lastLap = -1
+  private lastPosition = -1
+  private lastFieldSize = -1
   private lastLapTime = ''
   private lastBest = ''
   private lastLast = ''
   private lastRpm = -1
   private rpmSmooth = RPM_IDLE
   private countdownText: string | null = null
+  private lastNitroPct = -1
+  private lastNitroFill = -1
+  private lastNitroState = ''
+  private lastNitroActive = false
+  private lastNitroFx = -1
 
-  constructor(parent: HTMLElement, data: TrackData) {
+  constructor(parent: HTMLElement, data: TrackData, env: EnvironmentConfig) {
     this.root = document.createElement('div')
     this.root.id = 'hud'
     const speedArc = arcPath(R, START_ANGLE, START_ANGLE + SWEEP)
     const redArc = arcPath(R, START_ANGLE + (RED_ZONE_MPH / MAX_MPH) * SWEEP, START_ANGLE + SWEEP)
     this.root.innerHTML = `
+      <div id="nitro-fx"></div>
       <div id="hud-left">
         <div id="hud-lap" class="panel inline">
           <div class="lap-row"><span class="label">LAP</span><span id="lap-num" class="lap-num">1</span></div>
@@ -100,9 +132,14 @@ export class Hud {
               <span class="label">POSITION</span>
               <div class="pos-value"><span id="pos-num">${RACE.position}</span><small id="pos-total">/ ${RACE.fieldSize}</small></div>
             </div>
-            <div class="nitro-block">
-              <div class="nitro-head"><span class="label">NITRO</span><span class="nitro-pct">${Math.round(RACE.nitro * 100)}%</span></div>
-              <div class="nitro-bar"><div class="nitro-fill" style="width: ${Math.round(RACE.nitro * 100)}%"></div></div>
+            <div class="nitro-block" id="nitro-block">
+              <div class="nitro-head">
+                <span class="label">NITRO <em id="nitro-state">READY</em></span>
+                <span class="nitro-pct" id="nitro-pct">100%</span>
+              </div>
+              <div class="nitro-bar" id="nitro-bar" role="progressbar" aria-label="Nitro energy" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+                <div class="nitro-fill" id="nitro-fill" style="width: 100%"></div>
+              </div>
             </div>
           </div>
         </div>
@@ -110,6 +147,8 @@ export class Hud {
       <div id="hud-map" class="panel">
         <canvas id="minimap" width="${this.mapSize}" height="${this.mapSize}"></canvas>
         <div id="cam-chip"><span class="cam-dot"></span><span id="cam-name">CHASE</span></div>
+        <div id="env-chip" title="${env.name}" style="--env-accent:${env.accentCss}"><span class="env-dot"></span><span id="env-name">${env.short}</span></div>
+        <div id="climate-chip" title="Time and weather"><span class="climate-dot"></span><span id="climate-name">DAY · CLEAR</span></div>
       </div>
       <div id="hud-speed-cluster">
         <div id="hud-tach" class="panel inline">
@@ -143,7 +182,7 @@ export class Hud {
           <div class="speedo-gear"><span class="gear-label">GEAR</span><span id="gear-value">N</span></div>
         </div>
       </div>
-      <div id="hud-hint">W / S &nbsp;throttle &amp; brake&nbsp;&nbsp;·&nbsp;&nbsp;A / D &nbsp;steer&nbsp;&nbsp;·&nbsp;&nbsp;SPACE &nbsp;drift&nbsp;&nbsp;·&nbsp;&nbsp;C &nbsp;camera&nbsp;&nbsp;·&nbsp;&nbsp;ESC &nbsp;pause&nbsp;&nbsp;·&nbsp;&nbsp;R &nbsp;reset</div>
+      <div id="hud-hint">W / S &nbsp;throttle &amp; brake&nbsp;&nbsp;·&nbsp;&nbsp;A / D &nbsp;steer&nbsp;&nbsp;·&nbsp;&nbsp;SHIFT &nbsp;nitro&nbsp;&nbsp;·&nbsp;&nbsp;SPACE &nbsp;drift&nbsp;&nbsp;·&nbsp;&nbsp;C &nbsp;camera&nbsp;&nbsp;·&nbsp;&nbsp;ESC &nbsp;pause&nbsp;&nbsp;·&nbsp;&nbsp;R &nbsp;reset</div>
       <div id="hud-center"><div id="countdown"></div></div>
       <div id="hud-pause" class="hidden">
         <div class="pause-card panel inline">
@@ -161,6 +200,8 @@ export class Hud {
 
     const q = <T extends Element>(sel: string): T => this.root.querySelector(sel) as T
     this.lapNumEl = q<HTMLElement>('#lap-num')
+    this.posNumEl = q<HTMLElement>('#pos-num')
+    this.posTotalEl = q<HTMLElement>('#pos-total')
     this.lapTimeEl = q<HTMLElement>('#lap-time')
     this.bestEl = q<HTMLElement>('#best-time')
     this.lastEl = q<HTMLElement>('#last-time')
@@ -172,9 +213,17 @@ export class Hud {
     this.needleEl = q<SVGGElement>('#needle-group')
     this.gaugeArc = q<SVGPathElement>('#gauge-arc')
     this.countdownEl = q<HTMLElement>('#countdown')
+    this.nitroBlockEl = q<HTMLElement>('#nitro-block')
+    this.nitroBarEl = q<HTMLElement>('#nitro-bar')
+    this.nitroFillEl = q<HTMLElement>('#nitro-fill')
+    this.nitroPctEl = q<HTMLElement>('#nitro-pct')
+    this.nitroStateEl = q<HTMLElement>('#nitro-state')
+    this.nitroFxEl = q<HTMLElement>('#nitro-fx')
     this.hintEl = q<HTMLElement>('#hud-hint')
     this.pauseEl = q<HTMLElement>('#hud-pause')
     this.camNameEl = q<HTMLElement>('#cam-name')
+    this.climateChipEl = q<HTMLElement>('#climate-chip')
+    this.climateNameEl = q<HTMLElement>('#climate-name')
     this.mapCanvas = q<HTMLCanvasElement>('#minimap')
     this.mapCtx = this.mapCanvas.getContext('2d')!
 
@@ -271,8 +320,22 @@ export class Hud {
     this.pauseEl.classList.toggle('hidden', !paused)
   }
 
+  /** Overlay element used to mount the pause menu and audio settings panel. */
+  get pauseOverlay(): HTMLElement {
+    return this.pauseEl
+  }
+
   setCameraName(name: string): void {
     this.camNameEl.textContent = name
+  }
+
+  /** Update the time/weather chip, e.g. "NIGHT · RAIN". */
+  setClimate(label: string, wet: boolean): void {
+    const key = label + (wet ? '|wet' : '|dry')
+    if (key === this.lastClimate) return
+    this.lastClimate = key
+    this.climateNameEl.textContent = label
+    this.climateChipEl.classList.toggle('rain', wet)
   }
 
   update(s: HudState): void {
@@ -307,6 +370,12 @@ export class Hud {
       this.lastLap = s.lap
       this.lapNumEl.textContent = String(s.lap)
     }
+    if (s.position !== this.lastPosition || s.fieldSize !== this.lastFieldSize) {
+      this.lastPosition = s.position
+      this.lastFieldSize = s.fieldSize
+      this.posNumEl.textContent = String(s.position)
+      this.posTotalEl.textContent = `/ ${s.fieldSize}`
+    }
     const lapStr = formatTime(s.lapTimeMs)
     if (lapStr !== this.lastLapTime) {
       this.lastLapTime = lapStr
@@ -323,10 +392,53 @@ export class Hud {
       this.lastEl.textContent = lastStr
     }
 
+    // Nitro meter: live energy fill, percent, active state and boost glow.
+    const energy = clamp(s.nitro, 0, 1)
+    const pct = Math.round(energy * 100)
+    if (pct !== this.lastNitroPct) {
+      this.lastNitroPct = pct
+      this.nitroPctEl.textContent = `${pct}%`
+      this.nitroBarEl.setAttribute('aria-valuenow', String(pct))
+    }
+    const fill = Math.round(energy * 1000) / 10
+    if (fill !== this.lastNitroFill) {
+      this.lastNitroFill = fill
+      this.nitroFillEl.style.width = `${fill}%`
+    }
+    const nitroState = s.nitroActive ? 'BOOST' : energy <= 0.001 ? 'EMPTY' : energy >= 0.999 ? 'READY' : 'CHARGING'
+    if (nitroState !== this.lastNitroState) {
+      this.lastNitroState = nitroState
+      this.nitroStateEl.textContent = nitroState
+    }
+    if (s.nitroActive !== this.lastNitroActive) {
+      this.lastNitroActive = s.nitroActive
+      this.nitroBlockEl.classList.toggle('active', s.nitroActive)
+      this.root.classList.toggle('nitro-on', s.nitroActive)
+    }
+    this.nitroBlockEl.classList.toggle('low', !s.nitroActive && energy > 0.001 && energy < 0.25)
+    this.nitroBlockEl.classList.toggle('empty', energy <= 0.001)
+    const fx = Math.round(clamp(s.nitroPower, 0, 1) * 100) / 100
+    if (fx !== this.lastNitroFx) {
+      this.lastNitroFx = fx
+      this.nitroFxEl.style.opacity = String(fx * 0.9)
+    }
+
     // Minimap
     const ctx = this.mapCtx
     ctx.clearRect(0, 0, this.mapSize, this.mapSize)
     ctx.drawImage(this.mapBg, 0, 0)
+    // Opponent markers in their body colours.
+    for (const o of s.opponents) {
+      const ox = this.mapOffX + o.x * this.mapScale
+      const oy = this.mapOffY + o.z * this.mapScale
+      ctx.beginPath()
+      ctx.arc(ox, oy, 4.1, 0, Math.PI * 2)
+      ctx.fillStyle = o.color
+      ctx.fill()
+      ctx.lineWidth = 1.4
+      ctx.strokeStyle = 'rgba(10,14,18,0.92)'
+      ctx.stroke()
+    }
     const x = this.mapOffX + s.carX * this.mapScale
     const y = this.mapOffY + s.carZ * this.mapScale
     const dx = Math.sin(s.carYaw)

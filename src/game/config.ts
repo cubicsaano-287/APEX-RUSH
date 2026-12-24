@@ -91,10 +91,10 @@ export const PALETTE = {
   glass: 0x0a1317,
   tire: 0x121316,
   chrome: 0xb9bec4,
-  fog: 0xe3a273,
-  skyTop: 0x1d3a68,
-  skyHorizon: 0xf2a56b,
-  sun: 0xffd7a3,
+  fog: 0xe4ae87,
+  skyTop: 0x173566,
+  skyHorizon: 0xf4ae7d,
+  sun: 0xffd3a3,
 } as const
 
 /** Direction from the scene toward the sun (normalized). */
@@ -165,12 +165,36 @@ export const CAMERA_MODES: CameraMode[] = [
   },
 ]
 
-/** HUD placeholders for future race features. */
+/** Nitro boost tuning. Energy is measured in points from 0 to capacity. */
+export const NITRO = {
+  /** Maximum stored energy. */
+  capacity: 100,
+  /** Energy used per second while boosting (about 4.2 s from full). */
+  drainRate: 24,
+  /** Energy restored per second while inactive (about 11 s from empty). */
+  regenRate: 9,
+  /** Short wait before energy starts to regenerate after a boost. */
+  regenDelay: 0.8,
+  /** Minimum energy needed to start a new boost. */
+  minStart: 14,
+  /** Smoothing rates for boost power build-up and fade-out (1/s). */
+  attackRate: 9,
+  releaseRate: 5.5,
+  /** Extra engine force at full boost (fraction of base engine force). */
+  engineBoost: 0.65,
+  /** Extra top speed allowed at full boost (m/s). */
+  speedBonus: 10,
+  /** Extra camera FOV at full boost (degrees). */
+  fovBoost: 5,
+  /** AI wait after a boost before it may boost again (seconds). */
+  aiCooldownMin: 7,
+  /** Extra AI cooldown scaled by (1 - nitroSkill) (seconds). */
+  aiCooldownRange: 9,
+} as const
+
+/** HUD starting values (RaceField fills the real live values). */
 export const RACE = {
-  /** Current race position and field size (no opponents yet). */
   position: 1,
   fieldSize: 1,
-  /** Nitro starts full; it is a visual placeholder in this prototype. */
-  nitro: 1,
 } as const
 

@@ -1,5 +1,5 @@
 import RAPIER from '@dimforge/rapier3d'
-import { FIXED_DT } from './config'
+import { FIXED_DT, NITRO } from './config'
 import { World } from './World'
 import { TrackData } from './trackData'
 import { Track } from './Track'
@@ -7,9 +7,37 @@ import { Vehicle } from './Vehicle'
 import { ChaseCamera } from './ChaseCamera'
 import { Hud } from './Hud'
 import { Input } from './Input'
+import { RaceLine } from './RaceLine'
+import { RaceField } from './RaceField'
+import { NitroSystem } from './NitroSystem'
+import { NitroEffects } from './NitroEffects'
+import { AudioManager } from './audio/AudioManager'
+import { AudioPanel } from './audio/AudioPanel'
+import { EnvironmentSwitcher } from './EnvironmentSwitcher'
+import { getEnvironment, resolveInitialEnvironmentId } from './environments'
+import type { EnvironmentConfig } from './environments'
+import { ClimateSystem, type ClimateOverrides } from './weather/ClimateSystem'
+import { RainSystem } from './weather/RainSystem'
+import { ClimatePanel } from './weather/ClimatePanel'
+import type { ClimateFrame } from './weather/types'
+import {
+  bindingsForPreset,
+  CAMERA_MODE_NAME,
+  getSave,
+  recordLap,
+  recordSessionStart,
+  STEER_SCALE,
+} from './menu/save'
+import { getEffectiveVehicleTuning, getSelectedVehicle, getVehicleLook } from './vehicles/garage'
 
 const SECTORS = 12
 const COUNTDOWN_TIME = 3.6
+
+/** Options passed by the main menu when a drive starts. */
+export interface GameOptions {
+  audio?: AudioManager
+  climate?: ClimateOverrides
+}
 
 /** Top level game loop: physics stepping, lap timing, HUD and rendering. */
 export class Game {
@@ -18,9 +46,20 @@ export class Game {
   readonly data: TrackData
   readonly track: Track
   readonly vehicle: Vehicle
+  readonly raceLine: RaceLine
+  readonly raceField: RaceField
+  readonly nitro: NitroSystem
   readonly chase: ChaseCamera
   readonly hud: Hud
   readonly input: Input
+  readonly audio: AudioManager
+  readonly environment: EnvironmentConfig
+  readonly climate: ClimateSystem
+  readonly rain: RainSystem
+  climateFrame: ClimateFrame
+  private readonly audioPanel: AudioPanel
+  private readonly nitroFx: NitroEffects
+  private readonly contacts: RAPIER.EventQueue
 
   paused = false
   private running = false
@@ -36,33 +75,109 @@ export class Game {
   private bestMs: number | null = null
   private lastMs: number | null = null
   private hintDismissed = false
+  /** Lap bookkeeping for the save profile (clean lap, top speed). */
+  private lapBarrierHit = false
+  private maxMphLap = 0
+  private readonly wetAssistMul: number
 
-  constructor(container: HTMLElement, canvas: HTMLCanvasElement) {
-    this.world = new World(canvas)
+  constructor(
+    container: HTMLElement,
+    canvas: HTMLCanvasElement,
+    environment?: EnvironmentConfig,
+    options: GameOptions = {},
+  ) {
+    const save = getSave()
+    const settings = save.settings
+    this.wetAssistMul = settings.driving.wetAssist === 'assisted' ? 0.65 : 1
+    this.environment = environment ?? getEnvironment(resolveInitialEnvironmentId())
+    this.climate = new ClimateSystem(this.environment, options.climate)
+    this.climateFrame = this.climate.update(0)
+    this.world = new World(canvas, this.environment)
+    this.rain = new RainSystem(this.world.scene, this.environment)
     this.physics = new RAPIER.World({ x: 0, y: -9.81, z: 0 })
     this.physics.timestep = FIXED_DT
 
     this.data = new TrackData()
-    this.track = new Track(this.data, this.physics, this.world.scene, this.world.maxAnisotropy)
-    this.vehicle = new Vehicle(this.physics, this.world.scene, this.world.maxAnisotropy)
+    this.track = new Track(this.data, this.physics, this.world.scene, this.world.maxAnisotropy, this.environment)
+    // Garage selection drives physics tuning, paint, wheels and race number.
+    const selectedVehicle = getSelectedVehicle()
+    const vehicleLook = getVehicleLook(selectedVehicle.id)
+    // Base package tuning plus the upgrades installed on this vehicle.
+    const vehicleTuning = getEffectiveVehicleTuning(selectedVehicle.id)
+    this.vehicle = new Vehicle(
+      this.physics,
+      this.world.scene,
+      this.world.maxAnisotropy,
+      true,
+      true,
+      vehicleTuning,
+    )
     this.vehicle.spawn(this.data, 0)
+    this.vehicle.steerScale = STEER_SCALE[settings.driving.steering]
+    this.vehicle.model.setPaint(vehicleLook.paint)
+    this.vehicle.model.setWheels(vehicleLook.wheels)
+    this.vehicle.model.setNumber(vehicleLook.number)
+    this.raceLine = new RaceLine(this.data)
+    this.raceField = new RaceField(
+      this.physics,
+      this.world.scene,
+      this.world.maxAnisotropy,
+      this.data,
+      this.raceLine,
+      this.vehicle,
+    )
+
+    this.nitro = new NitroSystem(vehicleTuning.nitroCapacityMul, vehicleTuning.nitroRegenMul)
+    this.nitroFx = new NitroEffects(this.vehicle, this.world.scene, true)
 
     this.chase = new ChaseCamera(this.world.camera)
-    // Camera collision: ray-cast against the world, ignoring the car itself.
+    // Camera collision: ray-cast against the scenery, ignoring all cars.
     this.chase.setObstacleQuery((from, dir, maxDist) => {
       const ray = new RAPIER.Ray(
         { x: from.x, y: from.y, z: from.z },
         { x: dir.x, y: dir.y, z: dir.z },
       )
-      const hit = this.physics.castRay(ray, maxDist, true, undefined, undefined, undefined, this.vehicle.body)
+      const hit = this.physics.castRay(
+        ray,
+        maxDist,
+        true,
+        undefined,
+        undefined,
+        undefined,
+        this.vehicle.body,
+        (collider) => {
+          const parent = collider.parent()
+          return !parent || !this.raceField.isCarBody(parent.handle)
+        },
+      )
       return hit ? hit.timeOfImpact : maxDist
     })
+    this.chase.setModeByName(CAMERA_MODE_NAME[settings.camera.mode])
+    this.chase.fovOffset = settings.camera.fov
     this.chase.snap(this.vehicle, this.data.yawAt(0))
 
-    this.hud = new Hud(container, this.data)
+    this.hud = new Hud(container, this.data, this.environment)
     this.hud.setCameraName(this.chase.modeName)
-    this.input = new Input()
+    if (settings.controls.preset === 'arrows') {
+      const hint = container.querySelector<HTMLElement>('#hud-hint')
+      if (hint) {
+        hint.innerHTML =
+          '↑ / ↓ &nbsp;throttle &amp; brake&nbsp;&nbsp;·&nbsp;&nbsp;← / → &nbsp;steer&nbsp;&nbsp;·&nbsp;&nbsp;SHIFT &nbsp;nitro&nbsp;&nbsp;·&nbsp;&nbsp;SPACE &nbsp;drift&nbsp;&nbsp;·&nbsp;&nbsp;C &nbsp;camera&nbsp;&nbsp;·&nbsp;&nbsp;ESC &nbsp;pause&nbsp;&nbsp;·&nbsp;&nbsp;R &nbsp;reset'
+      }
+    }
+    this.input = new Input(bindingsForPreset(settings.controls.preset))
     this.input.attachTouchControls(container)
+
+    // Audio: the menu shares this manager so volume changes apply everywhere.
+    this.audio = options.audio ?? new AudioManager()
+    this.audioPanel = new AudioPanel(this.hud.pauseOverlay, this.audio, {
+      onResume: () => this.setPaused(false),
+      onExit: () => this.exitToMenu(),
+    })
+    new ClimatePanel(this.hud.pauseOverlay, this.climate, this.audio)
+    new EnvironmentSwitcher(this.hud.pauseOverlay, this.environment)
+    this.contacts = new RAPIER.EventQueue(true)
+    recordSessionStart()
 
     this.setStartLights('red')
     this.hud.setCountdown('3')
@@ -71,7 +186,21 @@ export class Game {
 
     this.vehicle.sync(0)
     this.chase.update(0, this.vehicle)
+    this.updateClimate(0)
     this.world.update(this.vehicle.position)
+  }
+
+  /** Advance climate state and push it to world, track, cars, rain and HUD. */
+  private updateClimate(dt: number): void {
+    this.climateFrame = this.climate.update(dt)
+    const f = this.climateFrame
+    this.world.setQuality(f.quality)
+    this.world.applyMood(f.mood)
+    this.track.applyClimate(f)
+    this.vehicle.setHeadlights(f.lights)
+    this.raceField.setHeadlights(f.lights)
+    this.rain.update(dt, this.world.camera, f, this.environment)
+    this.hud.setClimate(`${f.phaseLabel} · ${f.weatherLabel}`, f.weatherMode === 'rain' || f.rain > 0.06)
   }
 
   start(): void {
@@ -105,21 +234,37 @@ export class Game {
     }
   }
 
+  /** Leave the drive and reload into the main menu. */
+  private exitToMenu(): void {
+    const url = new URL(window.location.href)
+    url.searchParams.delete('play')
+    window.location.href = url.toString()
+  }
+
   setPaused(paused: boolean): void {
     if (this.paused === paused) return
     this.paused = paused
     this.accumulator = 0
     this.lastTime = performance.now()
     this.hud.setPaused(paused)
+    this.audioPanel.close()
+    this.audio.setPaused(paused)
   }
 
   /** Process pause, camera and reset requests (runs even while paused). */
   private handleGlobalInput(): void {
-    if (this.input.consume('pause')) this.setPaused(!this.paused)
+    if (this.input.consume('pause')) {
+      this.setPaused(!this.paused)
+      this.audio.playUi(this.paused ? 'back' : 'confirm')
+    }
     if (this.input.consume('camera')) {
       this.hud.setCameraName(this.chase.cycleMode())
+      this.audio.playUi('click')
     }
-    if (this.input.consume('reset')) this.recover()
+    if (this.input.consume('reset')) {
+      this.recover()
+      this.audio.playUi('back')
+    }
   }
 
   private frame = (now: number): void => {
@@ -129,6 +274,8 @@ export class Game {
     this.lastTime = now
 
     this.handleGlobalInput()
+    // Climate also animates while paused, so time/weather changes preview live.
+    this.updateClimate(dt)
     if (this.paused) {
       this.accumulator = 0
       // Keep the car, camera and HUD in sync for camera and reset actions.
@@ -160,8 +307,36 @@ export class Game {
 
   private present(dt: number): void {
     this.vehicle.sync(dt)
+    this.raceField.sync(dt)
+    this.nitroFx.update(dt, this.nitro.power, this.nitro.active)
     this.chase.update(dt, this.vehicle)
+    // Nitro adds a small FOV push on top of the normal camera FOV. With nitro
+    // off (power 0) the camera FOV and all camera motion stay untouched.
+    if (this.nitro.power > 0) {
+      this.world.camera.fov += NITRO.fovBoost * this.nitro.power
+      this.world.camera.updateProjectionMatrix()
+    }
+    this.track.update(this.paused ? 0 : dt)
     this.world.update(this.vehicle.position)
+
+    const racing = this.state === 'racing'
+    this.audio.update({
+      dt: this.paused ? 0 : dt,
+      forwardSpeed: this.vehicle.forwardSpeed,
+      speedMph: this.vehicle.speedMph,
+      throttle: !this.paused && racing ? this.input.throttle : 0,
+      brake: !this.paused && racing ? this.input.brake : 0,
+      handbrake: !this.paused && racing && this.input.handbrake,
+      braking: !this.paused && this.vehicle.braking,
+      drifting: !this.paused && this.vehicle.drifting,
+      slipAngle: this.vehicle.slipAngle,
+      longAccel: this.vehicle.longAccel,
+      latAccel: this.vehicle.latAccel,
+      nitroActive: this.nitro.active,
+      nitroPower: this.nitro.power,
+      racing,
+      paused: this.paused,
+    })
 
     const lapTimeMs = this.state === 'racing' ? (this.raceTime - this.lapStart) * 1000 : 0
     this.hud.update({
@@ -174,6 +349,12 @@ export class Game {
       carX: this.vehicle.position.x,
       carZ: this.vehicle.position.z,
       carYaw: this.vehicle.yawAngle,
+      position: this.raceField.playerPosition,
+      fieldSize: this.raceField.fieldSize,
+      opponents: this.raceField.getMapMarkers(),
+      nitro: this.nitro.ratio,
+      nitroActive: this.nitro.active,
+      nitroPower: this.nitro.power,
     })
   }
 
@@ -187,6 +368,8 @@ export class Game {
         this.lapStart = 0
         this.lap = 1
         this.nextSector = 1
+        this.lapBarrierHit = false
+        this.maxMphLap = 0
         this.goTimer = 0.95
         this.hud.setCountdown('GO!')
         this.setStartLights('green')
@@ -204,12 +387,62 @@ export class Game {
   }
 
   private fixedStep(dt: number): void {
-    if (this.state === 'racing') this.raceTime += dt
-    this.vehicle.step(dt, this.input, this.state === 'countdown')
-    this.physics.step()
+    const racing = this.state === 'racing'
+    if (racing) this.raceTime += dt
+    // Nitro needs forward throttle with no brake. Reversing or braking cannot
+    // drain or burn energy, and the tank cannot be refilled while paused.
+    const nitroRequest =
+      racing &&
+      this.input.nitro &&
+      this.input.throttle > 0 &&
+      this.input.brake === 0 &&
+      this.vehicle.forwardSpeed > -0.5
+    this.nitro.update(dt, nitroRequest)
+    const wetGripLoss =
+      this.climateFrame.wetness * this.environment.weather.rain.wetGrip * this.wetAssistMul
+    this.vehicle.step(dt, this.input, !racing, this.nitro.power, wetGripLoss)
+    this.raceField.step(dt, racing, wetGripLoss)
+    this.physics.step(this.contacts)
+    this.handleContactEvents()
     this.vehicle.postStep(this.data)
+    this.raceField.postStep(racing, this.raceTime)
     if (this.vehicle.position.y < -4) this.recover()
-    if (this.state === 'racing') this.updateLapProgress()
+    if (racing) {
+      this.maxMphLap = Math.max(this.maxMphLap, this.vehicle.speedMph)
+      this.updateLapProgress()
+    }
+  }
+
+  /** Drain Rapier contact forces for the player chassis and send them to audio. */
+  private handleContactEvents(): void {
+    const playerCollider = this.vehicle.collider.handle
+    const playerBody = this.vehicle.body.handle
+    let maxBarrier = 0
+    let maxCar = 0
+    this.contacts.drainContactForceEvents((event) => {
+      const c1 = event.collider1()
+      const c2 = event.collider2()
+      let other: number
+      if (c1 === playerCollider) other = c2
+      else if (c2 === playerCollider) other = c1
+      else return
+      const force = event.totalForceMagnitude()
+      if (!(force > 0)) return
+      const collider = this.physics.getCollider(other)
+      if (!collider) return
+      const parent = collider.parent()
+      if (!parent || parent.handle === playerBody) return
+      if (this.raceField.isCarBody(parent.handle)) {
+        if (force > maxCar) maxCar = force
+      } else if (this.track.isBarrierCollider(other)) {
+        if (force > maxBarrier) maxBarrier = force
+      }
+    })
+    if (maxBarrier > 0) {
+      this.lapBarrierHit = true
+      this.audio.onBarrierContact(maxBarrier)
+    }
+    if (maxCar > 0) this.audio.onCarContact(maxCar)
   }
 
   private updateLapProgress(): void {
@@ -220,6 +453,14 @@ export class Game {
       const t = Math.max(0, Math.round((this.raceTime - this.lapStart) * 1000))
       this.lastMs = t
       if (this.bestMs === null || t < this.bestMs) this.bestMs = t
+      recordLap(this.environment.id, t, {
+        clean: !this.lapBarrierHit,
+        topMph: this.maxMphLap,
+        lengthM: this.data.totalLength,
+        barrierHit: this.lapBarrierHit,
+      })
+      this.lapBarrierHit = false
+      this.maxMphLap = 0
       this.lap++
       this.lapStart = this.raceTime
       this.nextSector = 1
@@ -229,7 +470,10 @@ export class Game {
   }
 
   private recover(): void {
+    this.nitro.cancel()
+    this.audio.onVehicleReset()
     this.vehicle.recover(this.data)
+    this.raceField.resyncPlayer(this.vehicle.trackIndex)
     this.chase.snap(this.vehicle, this.vehicle.yawAngle)
     this.lastTime = performance.now()
     this.accumulator = 0

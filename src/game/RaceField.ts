@@ -1,0 +1,334 @@
+import * as THREE from 'three'
+import type RAPIER from '@dimforge/rapier3d'
+import { CAR } from './config'
+import { AI_PROFILES, AI_TUNING } from './aiConfig'
+import { AIDriver, type RivalSnapshot } from './AIDriver'
+import { RaceLine } from './RaceLine'
+import { NitroEffects } from './NitroEffects'
+import { Vehicle } from './Vehicle'
+import type { TrackData } from './trackData'
+
+export interface MapMarker {
+  x: number
+  z: number
+  color: string
+}
+
+export interface RacerState {
+  id: string
+  name: string
+  isPlayer: boolean
+  position: number
+  lap: number
+  completedLaps: number
+  trackIndex: number
+  lateral: number
+  x: number
+  z: number
+  speedMph: number
+  forwardSpeed: number
+  progress: number
+  lastLapMs: number | null
+  bestLapMs: number | null
+  mode: string
+  overtaking: boolean
+  defending: boolean
+  targetSpeed: number
+  lateralError: number
+  gapAhead: number
+}
+
+interface ProgressState {
+  index: number
+  prevIndex: number
+  /** Forward start-line crossings. AI grid slots start at -1. */
+  crossings: number
+}
+
+const lateralOffsetAt = (data: TrackData, x: number, z: number, index: number): number => {
+  const p = data.points[index]
+  const l = data.lefts[index]
+  return (x - p.x) * l.x + (z - p.z) * l.z
+}
+
+/**
+ * Owns the AI vehicles, their progress around the circuit and the race order.
+ * The player's state stays in Game; this class adds the opponents and ranks
+ * every racer by completed laps plus distance along the current lap.
+ */
+export class RaceField {
+  readonly drivers: AIDriver[] = []
+  readonly fieldSize: number
+
+  playerPosition = 1
+
+  private readonly data: TrackData
+  private readonly raceLine: RaceLine
+  private readonly playerVehicle: Vehicle
+  private readonly carHandles = new Set<number>()
+  private readonly playerProgress: ProgressState = { index: 0, prevIndex: 0, crossings: 0 }
+  private readonly aiProgress: ProgressState[] = []
+  private readonly aiLapStart: number[] = []
+  private readonly aiLastLap: Array<number | null> = []
+  private readonly aiBestLap: Array<number | null> = []
+  private readonly positions = new Map<string, number>()
+  private readonly snapshots: RivalSnapshot[] = []
+  private readonly effects: NitroEffects[] = []
+
+  constructor(
+    physics: RAPIER.World,
+    scene: THREE.Scene,
+    anisotropy: number,
+    data: TrackData,
+    raceLine: RaceLine,
+    playerVehicle: Vehicle,
+  ) {
+    this.data = data
+    this.raceLine = raceLine
+    this.playerVehicle = playerVehicle
+    this.fieldSize = AI_PROFILES.length + 1
+    this.carHandles.add(playerVehicle.body.handle)
+
+    const n = data.count
+    AI_PROFILES.forEach((profile, k) => {
+      const index =
+        ((n - AI_TUNING.gridFirstIndexBack - k * AI_TUNING.gridSampleGap) % n + n) % n
+      const side = k % 2 === 0 ? 1 : -1
+      const offset = side * AI_TUNING.gridLateral
+
+      const vehicle = new Vehicle(physics, scene, anisotropy, false, false)
+      vehicle.model.applyIdentity(profile.color, profile.roundel, anisotropy)
+      vehicle.spawn(data, index)
+      // Move from the centerline to the painted grid slot.
+      const p = data.point(index, offset, CAR.spawnHeight, new THREE.Vector3())
+      vehicle.body.setTranslation({ x: p.x, y: p.y, z: p.z }, true)
+      vehicle.position.set(p.x, p.y, p.z)
+      vehicle.model.root.position.copy(vehicle.position)
+      this.carHandles.add(vehicle.body.handle)
+
+      this.drivers.push(new AIDriver(vehicle, profile, raceLine))
+      this.effects.push(new NitroEffects(vehicle, scene, false))
+      this.aiProgress.push({ index, prevIndex: index, crossings: -1 })
+      this.aiLapStart.push(0)
+      this.aiLastLap.push(null)
+      this.aiBestLap.push(null)
+    })
+
+    this.updateStandings()
+  }
+
+  /** True when a physics body handle belongs to any car (for camera ray filtering). */
+  isCarBody(handle: number): boolean {
+    return this.carHandles.has(handle)
+  }
+
+  private progressOf(state: ProgressState): number {
+    return state.crossings * this.data.totalLength + this.data.distances[state.index]
+  }
+
+  /** Move the progress marker without counting a line crossing (teleport/reset). */
+  private resync(state: ProgressState, index: number): void {
+    state.index = index
+    state.prevIndex = index
+  }
+
+  /** Update the progress marker and return +1 / -1 when the start line is crossed. */
+  private advance(state: ProgressState, index: number): number {
+    const n = this.data.count
+    const prev = state.prevIndex
+    let delta = 0
+    if (prev > n * 0.7 && index < n * 0.3) delta = 1
+    else if (prev < n * 0.3 && index > n * 0.7) delta = -1
+    state.prevIndex = index
+    state.index = index
+    return delta
+  }
+
+  /** Called when the player is recovered or reset: keep lap count, move the marker. */
+  resyncPlayer(index: number): void {
+    this.resync(this.playerProgress, index)
+  }
+
+  private buildSnapshots(): RivalSnapshot[] {
+    const out = this.snapshots
+    out.length = 0
+    const pv = this.playerVehicle
+    out.push({
+      id: 'player',
+      isPlayer: true,
+      trackIndex: pv.trackIndex,
+      lateral: lateralOffsetAt(this.data, pv.position.x, pv.position.z, pv.trackIndex),
+      forwardSpeed: pv.forwardSpeed,
+      progress: this.progressOf(this.playerProgress),
+    })
+    for (let i = 0; i < this.drivers.length; i++) {
+      const d = this.drivers[i]
+      const v = d.vehicle
+      out.push({
+        id: d.profile.id,
+        isPlayer: false,
+        trackIndex: v.trackIndex,
+        lateral: lateralOffsetAt(this.data, v.position.x, v.position.z, v.trackIndex),
+        forwardSpeed: v.forwardSpeed,
+        progress: this.progressOf(this.aiProgress[i]),
+      })
+    }
+    return out
+  }
+
+  /** One fixed step for all AI drivers. Call before physics.step(). */
+  step(dt: number, racing: boolean, gripLoss = 0): void {
+    const snapshots = this.buildSnapshots()
+    for (let i = 0; i < this.drivers.length; i++) {
+      const d = this.drivers[i]
+      const rivals: RivalSnapshot[] = []
+      for (const s of snapshots) if (s.id !== d.profile.id) rivals.push(s)
+      d.step(dt, this.data, this.raceLine, rivals, this.progressOf(this.aiProgress[i]), !racing, gripLoss)
+    }
+  }
+
+  /** Headlight lens glow for every opponent; real spotlights stay player-only. */
+  setHeadlights(level: number): void {
+    for (const d of this.drivers) d.vehicle.setHeadlights(level)
+  }
+
+  /** Copy physics state and update progress. Call after physics.step() and vehicle.postStep(). */
+  postStep(racing: boolean, raceTime: number): void {
+    const playerDelta = this.advance(this.playerProgress, this.playerVehicle.trackIndex)
+    if (racing) this.playerProgress.crossings += playerDelta
+
+    for (let i = 0; i < this.drivers.length; i++) {
+      const d = this.drivers[i]
+      const v = d.vehicle
+      const state = this.aiProgress[i]
+      v.postStep(this.data)
+
+      let wasReset = d.consumeRecovered()
+      if (v.position.y < -4) {
+        v.recover(this.data)
+        d.resetState()
+        wasReset = true
+      }
+      if (wasReset) {
+        this.resync(state, v.trackIndex)
+      } else {
+        const delta = this.advance(state, v.trackIndex)
+        if (racing) {
+          if (delta > 0) {
+            // The first line crossing from the grid starts lap 1; later crossings complete a lap.
+            if (state.crossings >= 0) {
+              const t = Math.max(0, Math.round((raceTime - this.aiLapStart[i]) * 1000))
+              if (t > 500) {
+                this.aiLastLap[i] = t
+                if (this.aiBestLap[i] === null || t < this.aiBestLap[i]!) this.aiBestLap[i] = t
+                this.aiLapStart[i] = raceTime
+              }
+            }
+            state.crossings += 1
+          } else if (delta < 0) {
+            state.crossings -= 1
+          }
+        }
+      }
+    }
+
+    this.updateStandings()
+  }
+
+  private updateStandings(): void {
+    const entries: Array<{ id: string; progress: number; isPlayer: boolean }> = [
+      { id: 'player', progress: this.progressOf(this.playerProgress), isPlayer: true },
+    ]
+    for (let i = 0; i < this.drivers.length; i++) {
+      entries.push({
+        id: this.drivers[i].profile.id,
+        progress: this.progressOf(this.aiProgress[i]),
+        isPlayer: false,
+      })
+    }
+    entries.sort((a, b) => {
+      if (b.progress !== a.progress) return b.progress - a.progress
+      return a.isPlayer ? -1 : 1
+    })
+    for (let i = 0; i < entries.length; i++) {
+      this.positions.set(entries[i].id, i + 1)
+      if (entries[i].isPlayer) this.playerPosition = i + 1
+    }
+  }
+
+  /** Visual sync for every AI car (once per rendered frame). */
+  sync(dt: number): void {
+    for (let i = 0; i < this.drivers.length; i++) {
+      const d = this.drivers[i]
+      d.vehicle.sync(dt)
+      this.effects[i].update(dt, d.nitro.power, d.nitro.active)
+    }
+  }
+
+  getMapMarkers(): MapMarker[] {
+    return this.drivers.map((d) => ({
+      x: d.vehicle.position.x,
+      z: d.vehicle.position.z,
+      color: d.profile.cssColor,
+    }))
+  }
+
+  /** Current state of every racer, sorted by race position. Used by the HUD and tests. */
+  getRacerStates(): RacerState[] {
+    const out: RacerState[] = []
+    const pv = this.playerVehicle
+    out.push({
+      id: 'player',
+      name: 'PLAYER',
+      isPlayer: true,
+      position: this.positions.get('player') ?? 1,
+      lap: Math.max(1, this.playerProgress.crossings + 1),
+      completedLaps: Math.max(0, this.playerProgress.crossings),
+      trackIndex: pv.trackIndex,
+      lateral: lateralOffsetAt(this.data, pv.position.x, pv.position.z, pv.trackIndex),
+      x: pv.position.x,
+      z: pv.position.z,
+      speedMph: pv.speedMph,
+      forwardSpeed: pv.forwardSpeed,
+      progress: this.progressOf(this.playerProgress),
+      lastLapMs: null,
+      bestLapMs: null,
+      mode: 'player',
+      overtaking: false,
+      defending: false,
+      targetSpeed: 0,
+      lateralError: 0,
+      gapAhead: Infinity,
+    })
+    for (let i = 0; i < this.drivers.length; i++) {
+      const d = this.drivers[i]
+      const v = d.vehicle
+      const state = this.aiProgress[i]
+      out.push({
+        id: d.profile.id,
+        name: d.profile.name,
+        isPlayer: false,
+        position: this.positions.get(d.profile.id) ?? 1,
+        lap: Math.max(1, state.crossings + 1),
+        completedLaps: Math.max(0, state.crossings),
+        trackIndex: v.trackIndex,
+        lateral: lateralOffsetAt(this.data, v.position.x, v.position.z, v.trackIndex),
+        x: v.position.x,
+        z: v.position.z,
+        speedMph: v.speedMph,
+        forwardSpeed: v.forwardSpeed,
+        progress: this.progressOf(state),
+        lastLapMs: this.aiLastLap[i],
+        bestLapMs: this.aiBestLap[i],
+        mode: d.mode,
+        overtaking: d.overtaking,
+        defending: d.defending,
+        targetSpeed: d.targetSpeed,
+        lateralError: d.lateralError,
+        gapAhead: d.gapAhead,
+      })
+    }
+    out.sort((a, b) => a.position - b.position)
+    return out
+  }
+}

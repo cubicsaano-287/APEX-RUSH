@@ -1,129 +1,162 @@
 import * as THREE from 'three'
-import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { CAR, PALETTE } from './config'
 import { createRoundelTexture } from './textures'
+import { createCarMaterials, type CarMaterialSet } from './vehicle/CarMaterials'
+import { curveValue, extrudePlan, extrudeSide, loftSurface, mergeAll, placed, roundedPlate } from './vehicle/CarGeometry'
+import { createWheelAssembly } from './vehicle/WheelAssembly'
+import type { WheelStyleId } from './vehicles/types'
 
-function smooth(geo: THREE.BufferGeometry): THREE.BufferGeometry {
-  const merged = mergeVertices(geo, 1e-4)
-  merged.computeVertexNormals()
-  return merged
+export interface CarModelOptions {
+  /** Optional paint override for opponent cars and the showroom. */
+  paint?: number
+  /** Optional side roundel number (player default is 07). */
+  number?: string
+  /** Wheel style from the garage catalogue (default classic bronze). */
+  wheels?: WheelStyleId
+  /** Add real spotlights for the main car. Opponents use glow only. */
+  spotlights?: boolean
+}
+
+const WHEEL_Y = -0.16
+const ARCH_F = { z: 1.22, r: 0.415 }
+const ARCH_R = { z: -1.18, r: 0.435 }
+const Z_FRONT = 2.02
+const Z_REAR = -2.02
+
+/** Body width (half width) along the car, z from rear (-2.02) to front (+2.02). */
+const WIDTH_KEYS: ReadonlyArray<readonly [number, number]> = [
+  [-2.02, 0.74], [-1.98, 0.8], [-1.85, 0.86], [-1.65, 0.895], [-1.42, 0.92],
+  [-1.18, 0.925], [-0.88, 0.905], [-0.62, 0.885], [-0.35, 0.865], [0.0, 0.85],
+  [0.35, 0.84], [0.72, 0.855], [0.98, 0.885], [1.22, 0.905], [1.45, 0.895],
+  [1.72, 0.84], [1.92, 0.74], [2.02, 0.6],
+]
+
+/** Fender crown (outer shoulder) height. */
+const FENDER_KEYS: ReadonlyArray<readonly [number, number]> = [
+  [-2.02, 0.205], [-1.98, 0.225], [-1.85, 0.26], [-1.65, 0.31], [-1.42, 0.35],
+  [-1.18, 0.36], [-0.88, 0.305], [-0.62, 0.26], [-0.35, 0.24], [0.0, 0.225],
+  [0.35, 0.235], [0.72, 0.26], [0.98, 0.315], [1.22, 0.345], [1.5, 0.19],
+  [1.72, 0.085], [1.9, 0.045], [2.02, 0.015],
+]
+
+/** Centre hood / deck / tonneau height. */
+const CENTER_KEYS: ReadonlyArray<readonly [number, number]> = [
+  [-2.02, 0.17], [-1.85, 0.245], [-1.55, 0.29], [-1.2, 0.3], [-0.9, 0.275],
+  [-0.62, 0.24], [-0.35, 0.205], [0.0, 0.2], [0.3, 0.215], [0.58, 0.225],
+  [1.0, 0.155], [1.35, 0.115], [1.65, 0.07], [1.9, 0.005], [2.02, -0.055],
+]
+
+/** Lower body edge (sills and bumper bottoms) before the wheel arches cut in. */
+const LOWER_KEYS: ReadonlyArray<readonly [number, number]> = [
+  [-2.02, -0.18], [-1.97, -0.22], [-1.86, -0.275], [-1.7, -0.3], [-1.0, -0.3],
+  [0.0, -0.3], [1.0, -0.3], [1.62, -0.3], [1.82, -0.285], [1.92, -0.24], [2.02, -0.19],
+]
+
+/** Canopy (glass) half width and roof height. */
+const CANOPY_W: ReadonlyArray<readonly [number, number]> = [
+  [-1.04, 0.25], [-0.94, 0.34], [-0.78, 0.42], [-0.58, 0.475], [-0.35, 0.5],
+  [-0.15, 0.515], [0.08, 0.52], [0.3, 0.54], [0.48, 0.555], [0.58, 0.55],
+]
+const CANOPY_TOP: ReadonlyArray<readonly [number, number]> = [
+  [-1.04, 0.32], [-0.96, 0.395], [-0.86, 0.46], [-0.72, 0.52], [-0.58, 0.555],
+  [-0.44, 0.585], [-0.3, 0.605], [-0.14, 0.618], [0.0, 0.612], [0.1, 0.59],
+  [0.22, 0.55], [0.34, 0.485], [0.44, 0.405], [0.52, 0.315], [0.58, 0.235],
+]
+
+const hullWidth = (z: number): number => Math.max(0.3, curveValue(WIDTH_KEYS, z))
+
+function archCurve(z: number, arch: { z: number; r: number }): number {
+  const dz = z - arch.z
+  if (Math.abs(dz) >= arch.r) return -Infinity
+  return WHEEL_Y + Math.sqrt(arch.r * arch.r - dz * dz)
+}
+
+function lowerEdge(z: number): number {
+  let y = curveValue(LOWER_KEYS, z)
+  y = Math.max(y, archCurve(z, ARCH_F))
+  y = Math.max(y, archCurve(z, ARCH_R))
+  return y
+}
+
+function canopyBase(z: number): number {
+  const top = curveValue(CANOPY_TOP, z)
+  return Math.min(curveValue(CENTER_KEYS, z) + 0.018, top - 0.025)
+}
+
+function hullRing(z: number): Array<[number, number]> {
+  const w = hullWidth(z)
+  const yL = lowerEdge(z)
+  let yF = curveValue(FENDER_KEYS, z)
+  const yC = curveValue(CENTER_KEYS, z)
+  yF = Math.max(yF, yC + 0.02, yL + 0.045)
+  const h = yF - yL
+  const yd = yF - yC
+  const p3y = yL + 0.78 * h
+  const left: Array<[number, number]> = [
+    [0.93 * w, yL],
+    [0.985 * w, yL + 0.16 * h],
+    [w, yL + 0.46 * h],
+    [0.995 * w, p3y],
+    [0.965 * w, p3y + (yF - p3y) * 0.55],
+    [0.86 * w, yF],
+    [0.755 * w, yF - Math.max(0.3 * yd, 0.006)],
+    [0.62 * w, yC + 0.32 * yd],
+    [0.38 * w, yC + 0.12 * yd],
+    [0.17 * w, yC + 0.03 * yd],
+    [0, yC + 0.018 * yd],
+  ]
+  const ring: Array<[number, number]> = left.slice()
+  for (let i = left.length - 2; i >= 0; i--) ring.push([-left[i][0], left[i][1]])
+  return ring
+}
+
+function archCurvePoints(side: number, arch: { z: number; r: number }): Array<[number, number, number]> {
+  const baseLow = curveValue(LOWER_KEYS, arch.z)
+  const half = Math.sqrt(Math.max(0, arch.r * arch.r - (WHEEL_Y - baseLow) ** 2))
+  const pts: Array<[number, number, number]> = []
+  const n = 14
+  for (let i = 0; i <= n; i++) {
+    const z = arch.z - half + (i / n) * half * 2
+    const y = archCurve(z, arch) + 0.006
+    const x = side * (hullWidth(z) * 0.935 + 0.004)
+    pts.push([x, y, z])
+  }
+  return pts
 }
 
 /**
- * Procedural model of "the Kestrel 07": a compact lightweight roadster.
- * Local axes: +Z forward, +Y up, +X left. Origin is the physics body center.
+ * Original D-tier sports roadster ("Kestrel 07"). Local axes: +Z forward,
+ * +Y up, +X left. Origin matches the Rapier body center. The visual wheel
+ * hubs follow CAR.wheels and the suspension / steering values of Vehicle.
  */
 export class CarModel {
   readonly root = new THREE.Group()
   readonly tilt = new THREE.Group()
+
+  private readonly mats: CarMaterialSet
+  private readonly anisotropy: number
   private readonly hubs: THREE.Group[] = []
   private readonly spins: THREE.Group[] = []
-  private readonly brakeLightMat: THREE.MeshStandardMaterial
-  private readonly drlMat: THREE.MeshStandardMaterial
+  private roundelNumber: string
+  private wheelStyle: WheelStyleId
+  private readonly roundelMaterials: THREE.MeshStandardMaterial[] = []
+  private readonly spots: THREE.SpotLight[] = []
+  private headlightLevel = -1
 
-  private readonly paint: THREE.MeshPhysicalMaterial
-  private readonly cream: THREE.MeshPhysicalMaterial
-  private readonly carbon: THREE.MeshStandardMaterial
-  private readonly matte: THREE.MeshStandardMaterial
-  private readonly glass: THREE.MeshPhysicalMaterial
-  private readonly chrome: THREE.MeshStandardMaterial
-  private readonly bronze: THREE.MeshStandardMaterial
-  private readonly tire: THREE.MeshStandardMaterial
-  private readonly disc: THREE.MeshStandardMaterial
-  private readonly caliper: THREE.MeshStandardMaterial
-  private readonly darkSteel: THREE.MeshStandardMaterial
-
-  constructor(anisotropy: number) {
-    this.paint = new THREE.MeshPhysicalMaterial({
-      color: PALETTE.paint,
-      metalness: 0.72,
-      roughness: 0.3,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.06,
-      envMapIntensity: 1.35,
-    })
-    this.cream = new THREE.MeshPhysicalMaterial({
-      color: PALETTE.cream,
-      metalness: 0.25,
-      roughness: 0.42,
-      clearcoat: 0.7,
-      clearcoatRoughness: 0.18,
-      envMapIntensity: 1.0,
-    })
-    this.carbon = new THREE.MeshStandardMaterial({
-      color: PALETTE.carbon,
-      metalness: 0.25,
-      roughness: 0.55,
-      envMapIntensity: 0.45,
-    })
-    this.matte = new THREE.MeshStandardMaterial({
-      color: 0x0b0d0f,
-      roughness: 0.72,
-      metalness: 0.2,
-      envMapIntensity: 0.4,
-    })
-    this.glass = new THREE.MeshPhysicalMaterial({
-      color: PALETTE.glass,
-      metalness: 0.55,
-      roughness: 0.045,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.03,
-      envMapIntensity: 2.5,
-    })
-    this.chrome = new THREE.MeshStandardMaterial({
-      color: PALETTE.chrome,
-      metalness: 1.0,
-      roughness: 0.18,
-      envMapIntensity: 1.5,
-    })
-    this.bronze = new THREE.MeshStandardMaterial({
-      color: PALETTE.bronze,
-      metalness: 0.95,
-      roughness: 0.3,
-      envMapIntensity: 1.35,
-      side: THREE.DoubleSide,
-    })
-    this.tire = new THREE.MeshStandardMaterial({
-      color: PALETTE.tire,
-      roughness: 0.92,
-      metalness: 0.0,
-      envMapIntensity: 0.25,
-    })
-    this.disc = new THREE.MeshStandardMaterial({
-      color: 0x9aa0a6,
-      metalness: 0.9,
-      roughness: 0.35,
-      envMapIntensity: 1.1,
-    })
-    this.caliper = new THREE.MeshStandardMaterial({
-      color: PALETTE.caliper,
-      roughness: 0.42,
-      metalness: 0.35,
-      envMapIntensity: 0.8,
-    })
-    this.darkSteel = new THREE.MeshStandardMaterial({
-      color: 0x2a2f35,
-      metalness: 0.8,
-      roughness: 0.38,
-      envMapIntensity: 0.9,
-    })
-    this.brakeLightMat = new THREE.MeshStandardMaterial({
-      color: 0x3a0302,
-      emissive: 0xff0603,
-      emissiveIntensity: 0.95,
-      roughness: 0.3,
-    })
-    this.drlMat = new THREE.MeshStandardMaterial({
-      color: 0xfff6e2,
-      emissive: 0xffedc8,
-      emissiveIntensity: 2.4,
-      roughness: 0.15,
-    })
-
+  constructor(anisotropy: number, options: CarModelOptions = {}) {
+    this.anisotropy = anisotropy
+    this.roundelNumber = options.number ?? '07'
+    this.wheelStyle = options.wheels ?? 'classic'
+    this.mats = createCarMaterials(anisotropy, options.paint ?? PALETTE.paint)
     this.root.add(this.tilt)
-    this.buildBody(anisotropy)
-    this.buildDetails()
+    this.buildShell()
+    this.buildCanopy()
+    this.buildFront()
+    if (options.spotlights !== false) this.buildHeadlights()
+    this.buildSides(anisotropy)
+    this.buildRear()
     this.buildWheels()
+    this.updateWheels(0, [CAR.suspensionRest, CAR.suspensionRest, CAR.suspensionRest, CAR.suspensionRest], [0, 0, 0, 0])
   }
 
   private add(
@@ -135,230 +168,459 @@ export class CarModel {
     rx = 0,
     ry = 0,
     rz = 0,
+    castShadow = true,
     parent: THREE.Object3D = this.tilt,
   ): THREE.Mesh {
     const mesh = new THREE.Mesh(geo, mat)
     mesh.position.set(x, y, z)
     mesh.rotation.set(rx, ry, rz)
-    mesh.castShadow = true
+    mesh.castShadow = castShadow
     parent.add(mesh)
     return mesh
   }
 
-  // ------------------------------------------------------------ main shell
-  private buildBody(anisotropy: number): void {
-    // Side silhouette extruded across the width (x = car Z, y = car Y).
-    const shape = new THREE.Shape()
-    shape.moveTo(1.78, -0.2)
-    shape.lineTo(-1.62, -0.2)
-    shape.quadraticCurveTo(-1.86, -0.2, -1.9, -0.06)
-    shape.lineTo(-1.91, 0.05)
-    shape.quadraticCurveTo(-1.89, 0.14, -1.74, 0.17)
-    shape.lineTo(-1.0, 0.195)
-    shape.quadraticCurveTo(-0.7, 0.205, -0.5, 0.18)
-    shape.lineTo(0.4, 0.15)
-    shape.quadraticCurveTo(0.8, 0.145, 1.0, 0.11)
-    shape.lineTo(1.68, 0.035)
-    shape.quadraticCurveTo(1.88, 0.0, 1.91, -0.08)
-    shape.quadraticCurveTo(1.9, -0.17, 1.78, -0.2)
-
-    const bodyGeo = new THREE.ExtrudeGeometry(shape, {
-      depth: 1.3,
-      bevelEnabled: true,
-      bevelThickness: 0.16,
-      bevelSize: 0.11,
-      bevelSegments: 6,
-      curveSegments: 18,
-      steps: 1,
-    })
-    bodyGeo.translate(0, 0, -0.65)
-    bodyGeo.rotateY(-Math.PI / 2)
-    this.add(smooth(bodyGeo), this.paint)
-
-    // Bubble canopy (dark glass) + painted targa roof cap
-    const canopy = new THREE.SphereGeometry(1, 44, 26)
-    canopy.scale(0.64, 0.4, 1.08)
-    this.add(canopy, this.glass, 0, 0.16, -0.28)
-
-    const roofCap = new THREE.SphereGeometry(1, 44, 16, 0, Math.PI * 2, 0, Math.PI * 0.33)
-    roofCap.scale(0.648, 0.408, 1.086)
-    this.add(roofCap, this.paint, 0, 0.16, -0.28)
-
-    // Fender blisters, wheel wells and skirts
-    const blisterMat = this.paint.clone()
-    blisterMat.side = THREE.DoubleSide
-    const blisterGeo = new THREE.CylinderGeometry(0.43, 0.43, 0.28, 30, 1, true, 0, Math.PI)
-    blisterGeo.rotateZ(Math.PI / 2)
-    const lipGeo = new THREE.TorusGeometry(0.43, 0.036, 10, 30, Math.PI)
-    lipGeo.rotateY(Math.PI / 2)
-    for (const w of CAR.wheels) {
-      const side = Math.sign(w.x)
-      this.add(blisterGeo, blisterMat, side * 0.76, -0.1, w.z)
-      this.add(lipGeo, this.paint, side * 0.9, -0.1, w.z)
-      const well = new THREE.CircleGeometry(0.412, 28)
-      this.add(well, this.matte, side * 0.814, -0.1, w.z, 0, (side * Math.PI) / 2, 0)
+  // ----------------------------------------------------------- main body
+  private buildShell(): void {
+    const sections = []
+    const stations = 144
+    for (let i = 0; i <= stations; i++) {
+      const z = Z_REAR + (i / stations) * (Z_FRONT - Z_REAR)
+      sections.push({ z, ring: hullRing(z) })
     }
-    for (const side of [-1, 1]) {
-      this.add(new THREE.BoxGeometry(0.09, 0.07, 2.0), this.carbon, side * 0.77, -0.3, 0.02)
-    }
-    this.add(new THREE.BoxGeometry(1.68, 0.03, 0.44), this.carbon, 0, -0.315, 1.8)
+    const hull = loftSurface(sections, { capFront: true, capRear: true })
+    this.add(hull, this.mats.paint)
 
-    // Hood stripes
-    for (const side of [-1, 1]) {
-      const stripe = this.add(new THREE.BoxGeometry(0.15, 0.006, 0.72), this.cream, side * 0.105, 0.193, 1.28)
-      stripe.rotation.x = 0.11
+    // Dark flat undertray closes the visual gap under the body.
+    this.add(new THREE.BoxGeometry(1.34, 0.035, 3.45), this.mats.matte, 0, -0.275, 0, 0, 0, 0, false)
+
+    // Dark wheel-well discs and body-coloured arch lips.
+    for (const side of [-1, 1] as const) {
+      for (const arch of [ARCH_F, ARCH_R]) {
+        const well = new THREE.CircleGeometry(arch.r - 0.028, 28)
+        well.rotateY((side * Math.PI) / 2)
+        this.add(well, this.mats.matte, side * 0.655, WHEEL_Y, arch.z, 0, 0, 0, false)
+        // Arch lip: a thin painted tube following the opening edge.
+        const raw = archCurvePoints(side, arch)
+        const curve = new THREE.CatmullRomCurve3(raw.map((p) => new THREE.Vector3(p[0], p[1], p[2])))
+        const lip = new THREE.TubeGeometry(curve, 22, 0.014, 6, false)
+        this.add(lip, this.mats.paint, 0, 0, 0, 0, 0, 0, true)
+      }
+    }
+  }
+
+  private buildCanopy(): void {
+    // Glass canopy from the rear deck to the cowl.
+    const glassSections = []
+    const nz = 56
+    const z0 = -1.06
+    const z1 = 0.59
+    for (let i = 0; i <= nz; i++) {
+      const z = z0 + (i / nz) * (z1 - z0)
+      const w = curveValue(CANOPY_W, z)
+      const top = curveValue(CANOPY_TOP, z)
+      const base = canopyBase(z)
+      const ring: Array<[number, number]> = []
+      const cols = 12
+      for (let k = 0; k <= cols; k++) {
+        const a = Math.PI / 2 - (k / cols) * Math.PI
+        const x = Math.sin(a) * w
+        const y = base + (top - base) * Math.pow(Math.max(0, Math.cos(a)), 0.7)
+        ring.push([x, y])
+      }
+      glassSections.push({ z, ring })
+    }
+    this.add(loftSurface(glassSections), this.mats.glass)
+
+    // Painted targa roof panel over the top of the canopy.
+    const roofSections = []
+    for (let i = 0; i <= 20; i++) {
+      const z = -0.6 + (i / 20) * 0.74
+      const w = curveValue(CANOPY_W, z) * 0.77
+      const top = curveValue(CANOPY_TOP, z) + 0.012
+      const base = top - 0.085
+      const ring: Array<[number, number]> = []
+      for (let k = 0; k <= 8; k++) {
+        const a = Math.PI / 2 - (k / 8) * Math.PI
+        ring.push([Math.sin(a) * w, base + (top - base) * Math.pow(Math.max(0, Math.cos(a)), 0.62)])
+      }
+      roofSections.push({ z, ring })
+    }
+    this.add(loftSurface(roofSections), this.mats.paint)
+
+    // Carbon targa hoop behind the roof panel.
+    {
+      const z = -0.61
+      const w = curveValue(CANOPY_W, z) + 0.012
+      const top = curveValue(CANOPY_TOP, z) + 0.028
+      const base = canopyBase(z) + 0.01
+      const pts: THREE.Vector3[] = []
+      for (let k = 0; k <= 12; k++) {
+        const a = Math.PI / 2 - (k / 12) * Math.PI
+        pts.push(new THREE.Vector3(Math.sin(a) * w, base + (top - base) * Math.pow(Math.max(0, Math.cos(a)), 0.65), z))
+      }
+      const curve = new THREE.CatmullRomCurve3(pts)
+      this.add(new THREE.TubeGeometry(curve, 32, 0.027, 8, false), this.mats.carbon)
     }
 
-    // Side roundels
-    const roundelMat = new THREE.MeshStandardMaterial({
-      map: createRoundelTexture(anisotropy, '07'),
-      transparent: true,
-      roughness: 0.55,
-      metalness: 0.0,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-    })
-    for (const side of [-1, 1]) {
-      const roundel = new THREE.Mesh(new THREE.CircleGeometry(0.18, 36), roundelMat)
-      roundel.position.set(side * 0.812, -0.02, 0.06)
+    // Painted flying buttresses from the targa hoop to the rear haunches.
+    const buttress: Array<[number, number]> = [
+      [-0.58, 0.505], [-0.72, 0.515], [-0.9, 0.455], [-1.1, 0.382], [-1.28, 0.338], [-1.38, 0.32],
+      [-1.38, 0.286], [-1.15, 0.275], [-0.9, 0.255], [-0.68, 0.235], [-0.58, 0.245],
+    ]
+    for (const side of [-1, 1] as const) {
+      this.add(extrudeSide(buttress, 0.058, 0.012), this.mats.paint, side * 0.42, 0, 0)
+    }
+
+    // A-pillars, window belt trims and wipers.
+    for (const side of [-1, 1] as const) {
+      const pillar = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(side * 0.545, 0.245, 0.55),
+        new THREE.Vector3(side * 0.54, 0.34, 0.44),
+        new THREE.Vector3(side * 0.505, 0.47, 0.3),
+        new THREE.Vector3(side * 0.43, 0.585, 0.16),
+        new THREE.Vector3(side * 0.39, curveValue(CANOPY_TOP, 0.13) + 0.004, 0.125),
+      ])
+      this.add(new THREE.TubeGeometry(pillar, 24, 0.021, 6, false), this.mats.matte, 0, 0, 0, 0, 0, 0, false)
+
+      const beltPts: THREE.Vector3[] = []
+      for (const z of [0.54, 0.36, 0.12, -0.14, -0.4, -0.62, -0.82, -0.96]) {
+        beltPts.push(new THREE.Vector3(side * (curveValue(CANOPY_W, z) + 0.005), canopyBase(z) + 0.007, z))
+      }
+      const belt = new THREE.CatmullRomCurve3(beltPts)
+      this.add(new THREE.TubeGeometry(belt, 28, 0.013, 6, false), this.mats.rubber, 0, 0, 0, 0, 0, 0, false)
+    }
+    this.add(new THREE.BoxGeometry(0.035, 0.012, 0.3), this.mats.matte, -0.24, canopyBase(0.52) + 0.022, 0.51, 0.02, 0.12, 0, false)
+    this.add(new THREE.BoxGeometry(0.035, 0.012, 0.26), this.mats.matte, 0.08, canopyBase(0.52) + 0.026, 0.505, 0.02, 0.04, 0, false)
+
+    // Third brake light at the top of the rear glass.
+    this.add(new THREE.BoxGeometry(0.28, 0.011, 0.022), this.mats.tail, 0, 0.545, -0.665, -0.28, 0, 0, false)
+  }
+
+  // --------------------------------------------------------------- front
+  private buildFront(): void {
+    // Carbon splitter + lower air dam lip.
+    const splitterPts: Array<[number, number]> = [
+      [-0.82, 1.62], [-0.85, 1.88], [-0.74, 2.04], [-0.44, 2.09], [0.44, 2.09],
+      [0.74, 2.04], [0.85, 1.88], [0.82, 1.62], [0.6, 1.56], [-0.6, 1.56],
+    ]
+    this.add(extrudePlan(splitterPts, 0.028, 0.008), this.mats.carbon, 0, -0.255, 0)
+    this.add(new THREE.BoxGeometry(1.08, 0.085, 0.22), this.mats.carbon, 0, -0.225, 1.92)
+
+    // Dark lower fascia band, split by a body-coloured centre blade, with
+    // carbon vanes in the two outer intakes.
+    this.add(roundedPlate(1.02, 0.135, 0.04, 0.05, 0.008), this.mats.matte, 0, -0.075, 2.03)
+    this.add(roundedPlate(0.34, 0.158, 0.04, 0.035, 0.006), this.mats.paint, 0, -0.062, 2.048)
+    this.add(roundedPlate(0.26, 0.03, 0.02, 0.012, 0.004), this.mats.carbon, 0, -0.13, 2.058, 0, 0, 0, false)
+    for (const side of [-1, 1] as const) {
+      for (let k = 0; k < 2; k++) {
+        this.add(new THREE.BoxGeometry(0.2, 0.012, 0.024), this.mats.carbon, side * 0.335, -0.048 - k * 0.044, 2.056, 0, -side * 0.1, 0, false)
+      }
+    }
+
+    // Hood vents (two recessed carbon louvre panels).
+    for (const side of [-1, 1] as const) {
+      const y = curveValue(CENTER_KEYS, 1.28) + 0.019
+      const g = new THREE.Group()
+      g.position.set(side * 0.265, y, 1.28)
+      g.rotation.x = 0.1
+      this.tilt.add(g)
+      this.add(roundedPlate(0.27, 0.37, 0.012, 0.03, 0.003), this.mats.matte, 0, 0, 0, -Math.PI / 2, 0, 0, false, g)
+      for (let k = 0; k < 4; k++) {
+        this.add(new THREE.BoxGeometry(0.2, 0.012, 0.032), this.mats.carbon, 0, 0.011, -0.12 + k * 0.08, -0.45, 0, 0, false, g)
+      }
+    }
+
+    // Bonnet shut lines following the hood valley on both sides.
+    for (const side of [-1, 1] as const) {
+      const pts: THREE.Vector3[] = []
+      for (let i = 0; i <= 12; i++) {
+        const z = 0.56 + (i / 12) * 1.3
+        const w = hullWidth(z)
+        const yC = curveValue(CENTER_KEYS, z)
+        const yF = Math.max(curveValue(FENDER_KEYS, z), yC + 0.02, lowerEdge(z) + 0.045)
+        const yd = yF - yC
+        pts.push(new THREE.Vector3(side * (0.755 * w + 0.003), yF - Math.max(0.3 * yd, 0.006) + 0.004, z))
+      }
+      const seam = new THREE.CatmullRomCurve3(pts)
+      this.add(new THREE.TubeGeometry(seam, 26, 0.0048, 5, false), this.mats.matte, 0, 0, 0, 0, 0, 0, false)
+    }
+
+    // Small diamond badge on the nose blade.
+    const badge = new THREE.CircleGeometry(0.028, 4)
+    badge.rotateZ(Math.PI / 4)
+    this.add(badge, this.mats.bronze, 0, -0.05, 2.071, 0, 0, 0, false).scale.set(1, 0.72, 1)
+
+    // Swept-back LED headlights.
+    for (const side of [-1, 1] as const) {
+      const g = new THREE.Group()
+      g.position.set(side * 0.6, 0.08, 1.795)
+      g.rotation.set(0.2, -side * 0.34, 0)
+      this.tilt.add(g)
+      const lens = new THREE.SphereGeometry(1, 24, 12)
+      this.add(lens, this.mats.headlight, 0, 0, 0, 0, 0, 0, true, g).scale.set(0.095, 0.023, 0.235)
+      const cover = new THREE.SphereGeometry(1, 24, 12)
+      const cm = this.add(cover, this.mats.lens, 0, 0.003, 0, 0, 0, 0, false, g)
+      cm.scale.set(0.105, 0.03, 0.252)
+      cm.renderOrder = 2
+      // Double slash daytime running light.
+      this.add(new THREE.BoxGeometry(0.022, 0.01, 0.3), this.mats.drl, 0.04, 0.018, -0.01, 0, 0, 0.04, false, g)
+      this.add(new THREE.BoxGeometry(0.018, 0.009, 0.2), this.mats.drl, -0.032, 0.019, 0.04, 0, 0, -0.04, false, g)
+      // Projector lenses inside.
+      const project = new THREE.CylinderGeometry(0.022, 0.028, 0.024, 16)
+      project.rotateX(Math.PI / 2)
+      this.add(project, this.mats.steel, 0.06, 0.0, 0.08, 0, 0, 0, false, g)
+      this.add(project, this.mats.steel, -0.03, 0.0, 0.11, 0, 0, 0, false, g)
+      // Warm emitter behind the lens; brightens at night and in rain.
+      const glowGeo = new THREE.SphereGeometry(1, 16, 8)
+      const glow = this.add(glowGeo, this.mats.headGlow, 0, 0.002, 0.035, 0, 0, 0, false, g)
+      glow.scale.set(0.068, 0.016, 0.13)
+    }
+  }
+
+  /** Two forward spotlights that light the road at night and in dark rain. */
+  private buildHeadlights(): void {
+    for (const side of [-1, 1] as const) {
+      const spot = new THREE.SpotLight(0xfff2d8, 0, 72, 0.5, 0.62, 1.5)
+      spot.position.set(side * 0.58, 0.42, 1.85)
+      spot.target.position.set(side * 0.22, -0.65, 24)
+      this.root.add(spot)
+      this.root.add(spot.target)
+      this.spots.push(spot)
+    }
+    this.setHeadlights(0)
+  }
+
+  /** 0 = off, 1 = full night beam. Also drives the lens glow for all cars. */
+  setHeadlights(level: number): void {
+    const l = Math.max(0, Math.min(1, level))
+    if (Math.abs(l - this.headlightLevel) < 0.01) return
+    this.headlightLevel = l
+    this.mats.headGlow.emissiveIntensity = 0.3 + l * 7.5
+    for (const spot of this.spots) spot.intensity = l * 140
+  }
+
+  // ---------------------------------------------------------------- sides
+  private buildSides(anisotropy: number): void {
+    // Carbon side skirts with a small upswept end blade.
+    for (const side of [-1, 1] as const) {
+      const pts: Array<[number, number]> = [
+        [side * 0.78, 0.7], [side * 0.89, 0.62], [side * 0.925, 0.2],
+        [side * 0.925, -0.52], [side * 0.89, -0.72], [side * 0.78, -0.68],
+        [side * 0.8, -0.2], [side * 0.8, 0.35],
+      ]
+      this.add(extrudePlan(pts, 0.026, 0.006), this.mats.carbon, 0, -0.305, 0)
+      this.add(new THREE.BoxGeometry(0.018, 0.08, 0.16), this.mats.carbon, side * 0.905, -0.265, -0.66, 0, 0, 0, false)
+
+      // Flush sculpted side intake ahead of the rear wheel.
+      const intake: Array<[number, number]> = [
+        [-0.38, 0.06], [-0.6, 0.125], [-0.69, 0.09], [-0.69, -0.03], [-0.5, -0.075], [-0.38, -0.035],
+      ]
+      this.add(extrudeSide(intake, 0.022, 0.006), this.mats.matte, side * 0.872, 0, 0)
+      const blade: Array<[number, number]> = [
+        [-0.36, 0.072], [-0.6, 0.138], [-0.69, 0.118], [-0.69, 0.098], [-0.57, 0.112], [-0.36, 0.05],
+      ]
+      this.add(extrudeSide(blade, 0.026, 0.005), this.mats.carbon, side * 0.89, 0, 0)
+      this.add(new THREE.BoxGeometry(0.012, 0.011, 0.2), this.mats.carbon, side * 0.886, 0.0, -0.53, 0.28, 0, 0, false)
+      this.add(new THREE.BoxGeometry(0.012, 0.011, 0.18), this.mats.carbon, side * 0.886, 0.035, -0.525, 0.28, 0, 0, false)
+
+      // Door shut lines.
+      for (const z of [0.67, -0.38]) {
+        const pts3: THREE.Vector3[] = []
+        for (let k = 0; k <= 8; k++) {
+          const y = -0.255 + (k / 8) * 0.44
+          const w = hullWidth(z) * (y > 0.12 ? 0.975 : y < -0.15 ? 0.965 : 0.995)
+          pts3.push(new THREE.Vector3(side * (w + 0.002), y, z + (y > 0.1 ? -0.02 : 0)))
+        }
+        const curve = new THREE.CatmullRomCurve3(pts3)
+        this.add(new THREE.TubeGeometry(curve, 10, 0.0045, 5, false), this.mats.matte, 0, 0, 0, 0, 0, 0, false)
+      }
+
+      // Door handle blade.
+      this.add(new THREE.BoxGeometry(0.014, 0.022, 0.13), this.mats.cream, side * (hullWidth(-0.24) + 0.004), 0.09, -0.24, 0, 0, 0, false)
+
+      // Mirrors: carbon stalk, painted housing, reflective glass face.
+      const stalk = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(side * 0.795, 0.215, 0.39),
+        new THREE.Vector3(side * 0.87, 0.235, 0.35),
+        new THREE.Vector3(side * 0.94, 0.25, 0.32),
+      ])
+      this.add(new THREE.TubeGeometry(stalk, 10, 0.014, 6, false), this.mats.carbon, 0, 0, 0, 0, 0, 0, false)
+      const cap = new THREE.SphereGeometry(1, 20, 12)
+      const hm = this.add(cap, this.mats.paint, side * 0.958, 0.255, 0.31, 0, -side * 0.18, 0)
+      hm.scale.set(0.078, 0.052, 0.118)
+      const mirror = new THREE.CircleGeometry(0.052, 20)
+      mirror.scale(1, 0.78, 1)
+      mirror.rotateY(Math.PI)
+      this.add(mirror, this.mats.chrome, side * 0.955, 0.253, 0.196, 0, -side * 0.18, 0, false)
+
+      // Door roundel.
+      const roundelMat = new THREE.MeshStandardMaterial({
+        map: createRoundelTexture(anisotropy, this.roundelNumber),
+        transparent: true,
+        roughness: 0.55,
+        metalness: 0.0,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      })
+      this.roundelMaterials.push(roundelMat)
+      const roundel = new THREE.Mesh(new THREE.CircleGeometry(0.15, 36), roundelMat)
+      roundel.position.set(side * (hullWidth(0.06) + 0.006), -0.015, 0.06)
       roundel.rotation.y = (side * Math.PI) / 2
       this.tilt.add(roundel)
     }
-  }
 
-  // --------------------------------------------------------------- details
-  private buildDetails(): void {
-    // Front intakes
-    this.add(new THREE.BoxGeometry(1.02, 0.085, 0.06), this.matte, 0, -0.125, 1.985)
-    for (const side of [-1, 1]) {
-      this.add(new THREE.BoxGeometry(0.22, 0.08, 0.06), this.matte, side * 0.6, -0.1, 1.95)
-    }
-
-    // Headlights + daytime running strips
-    const lensGeo = new THREE.SphereGeometry(0.1, 20, 14)
-    lensGeo.scale(1.55, 0.55, 0.5)
-    for (const side of [-1, 1]) {
-      this.add(lensGeo, this.drlMat, side * 0.47, 0.035, 1.95)
-      this.add(new THREE.BoxGeometry(0.24, 0.018, 0.02), this.drlMat, side * 0.47, -0.04, 1.975)
-    }
-
-    // Rear light bar
-    for (const side of [-1, 1]) {
-      this.add(new THREE.BoxGeometry(0.5, 0.06, 0.04), this.brakeLightMat, side * 0.44, 0.065, -2.005)
-    }
-    this.add(new THREE.BoxGeometry(0.3, 0.022, 0.035), this.brakeLightMat, 0, 0.065, -2.005)
-
-    // Diffuser and exhausts
-    this.add(new THREE.BoxGeometry(1.46, 0.09, 0.36), this.carbon, 0, -0.24, -1.88)
-    for (let i = 0; i < 5; i++) {
-      this.add(new THREE.BoxGeometry(0.022, 0.13, 0.38), this.carbon, -0.5 + i * 0.25, -0.215, -1.89)
-    }
-    const pipeGeo = new THREE.CylinderGeometry(0.045, 0.045, 0.18, 16)
-    pipeGeo.rotateX(Math.PI / 2)
-    for (const side of [-1, 1]) {
-      this.add(pipeGeo, this.chrome, side * 0.25, -0.175, -2.0)
-    }
-
-    // Rear wing
-    for (const side of [-1, 1]) {
-      this.add(new THREE.BoxGeometry(0.035, 0.18, 0.12), this.carbon, side * 0.42, 0.3, -1.58)
-      this.add(new THREE.BoxGeometry(0.03, 0.2, 0.38), this.cream, side * 0.765, 0.385, -1.7)
-    }
-    const blade = this.add(new THREE.BoxGeometry(1.52, 0.035, 0.3), this.carbon, 0, 0.4, -1.7)
-    blade.rotation.x = 0.12
-
-    // Roll hoops behind the canopy
-    const hoopGeo = new THREE.TorusGeometry(0.115, 0.028, 9, 20, Math.PI)
-    for (const side of [-1, 1]) {
-      this.add(hoopGeo, this.darkSteel, side * 0.27, 0.29, -1.16)
-    }
-
-    // Mirrors
-    for (const side of [-1, 1]) {
-      this.add(new THREE.BoxGeometry(0.12, 0.028, 0.035), this.carbon, side * 0.76, 0.225, 0.46)
-      this.add(new THREE.BoxGeometry(0.17, 0.075, 0.11), this.carbon, side * 0.84, 0.255, 0.44)
-      const mirror = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 0.055), this.glass)
-      mirror.position.set(side * 0.84, 0.255, 0.383)
-      mirror.rotation.y = Math.PI
-      this.tilt.add(mirror)
+    // Machined fuel filler cap on the left rear quarter (single side).
+    {
+      const z = -0.84
+      const y = 0.13
+      const x = hullWidth(z) + 0.003
+      const cap = new THREE.CircleGeometry(0.052, 24)
+      cap.rotateY(Math.PI / 2)
+      this.add(cap, this.mats.machined, x, y, z, 0, 0, 0, false)
+      const capIn = new THREE.CircleGeometry(0.036, 20)
+      capIn.rotateY(Math.PI / 2)
+      this.add(capIn, this.mats.matte, x + 0.002, y, z, 0, 0, 0, false)
+      const bolt = new THREE.CircleGeometry(0.01, 12)
+      bolt.rotateY(Math.PI / 2)
+      this.add(bolt, this.mats.chrome, x + 0.003, y, z, 0, 0, 0, false)
     }
   }
 
-  // ---------------------------------------------------------------- wheels
+  // ----------------------------------------------------------------- rear
+  private buildRear(): void {
+    // Smoked rear fascia insert.
+    this.add(roundedPlate(1.32, 0.23, 0.045, 0.06, 0.008), this.mats.matte, 0, -0.03, -2.027)
+    // Tail light bezel.
+    this.add(roundedPlate(1.36, 0.085, 0.03, 0.035, 0.006), this.mats.matte, 0, 0.075, -2.05, 0, Math.PI, 0, false)
+    const tailY = 0.078
+    const tailZ = -2.069
+    for (const side of [-1, 1] as const) {
+      this.add(new THREE.BoxGeometry(0.46, 0.022, 0.016), this.mats.tail, side * 0.38, tailY, tailZ, 0, 0, side * 0.075, false)
+      this.add(new THREE.BoxGeometry(0.1, 0.014, 0.014), this.mats.amber, side * 0.645, tailY - 0.005, tailZ, 0, 0, side * 0.1, false)
+    }
+    this.add(new THREE.BoxGeometry(0.3, 0.012, 0.014), this.mats.tail, 0, tailY - 0.012, tailZ - 0.002, 0, 0, 0, false)
+    // Small vertical end accents on the rear corners.
+    for (const side of [-1, 1] as const) {
+      this.add(new THREE.BoxGeometry(0.022, 0.07, 0.014), this.mats.tail, side * 0.64, 0.082, tailZ + 0.005, 0, 0, side * 0.06, false)
+    }
+
+    // Rear deck louvre panel between the buttresses.
+    const ventY = curveValue(CENTER_KEYS, -1.25) + 0.015
+    this.add(roundedPlate(0.56, 0.36, 0.012, 0.04, 0.004), this.mats.matte, 0, ventY, -1.25, -Math.PI / 2, 0, 0, false)
+    for (let k = 0; k < 5; k++) {
+      this.add(new THREE.BoxGeometry(0.46, 0.012, 0.032), this.mats.carbon, 0, ventY + 0.014, -1.4 + k * 0.075, -0.42, 0, 0, false)
+    }
+
+    // Carbon diffuser with strakes.
+    const diff = new THREE.BoxGeometry(1.42, 0.032, 0.4)
+    this.add(diff, this.mats.carbon, 0, -0.225, -1.93, 0.34, 0, 0)
+    const fins: THREE.BufferGeometry[] = []
+    for (const x of [-0.52, -0.26, 0, 0.26, 0.52]) {
+      const fin = new THREE.BoxGeometry(0.022, 0.165, 0.34)
+      fins.push(placed(fin, [x, -0.2, -1.94], [0.34, 0, 0]))
+    }
+    this.add(mergeAll(fins), this.mats.carbon, 0, 0, 0, 0, 0, 0, true)
+    // Diffuser surround corners.
+    for (const side of [-1, 1] as const) {
+      this.add(new THREE.BoxGeometry(0.035, 0.17, 0.34), this.mats.matte, side * 0.66, -0.2, -1.95, 0.34, 0, 0, false)
+    }
+
+    // Twin round exhaust tips aligned with the nitro flame emitters.
+    for (const side of [-1, 1] as const) {
+      const pipe = new THREE.CylinderGeometry(0.06, 0.068, 0.17, 20, 1, true)
+      pipe.rotateX(Math.PI / 2)
+      this.add(pipe, this.mats.steel, side * 0.25, -0.175, -2.0)
+      const inner = new THREE.CylinderGeometry(0.048, 0.052, 0.15, 18, 1, true)
+      inner.rotateX(Math.PI / 2)
+      this.add(inner, this.mats.matte, side * 0.25, -0.175, -2.0, 0, 0, 0, false)
+      const rim = new THREE.TorusGeometry(0.063, 0.008, 8, 24)
+      this.add(rim, this.mats.chrome, side * 0.25, -0.175, -2.085, 0, 0, 0, false)
+    }
+
+    // Low swan-neck rear wing.
+    const airfoil: Array<[number, number]> = [
+      [-1.55, 0.405], [-1.62, 0.432], [-1.72, 0.452], [-1.82, 0.463], [-1.905, 0.468],
+      [-1.91, 0.45], [-1.82, 0.438], [-1.7, 0.418], [-1.6, 0.404],
+    ]
+    this.add(extrudeSide(airfoil, 1.46, 0.012), this.mats.carbon, 0, 0, 0)
+    for (const side of [-1, 1] as const) {
+      const strut = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(side * 0.47, 0.283, -1.42),
+        new THREE.Vector3(side * 0.47, 0.335, -1.51),
+        new THREE.Vector3(side * 0.47, 0.405, -1.62),
+        new THREE.Vector3(side * 0.47, 0.442, -1.71),
+      ])
+      this.add(new THREE.TubeGeometry(strut, 16, 0.021, 7, false), this.mats.carbon)
+      const foot = roundedPlate(0.12, 0.14, 0.02, 0.025, 0.004)
+      this.add(foot, this.mats.carbon, side * 0.47, 0.272, -1.43, -Math.PI / 2 + 0.12, 0, 0, false)
+      const endplate: Array<[number, number]> = [
+        [-1.57, 0.395], [-1.6, 0.472], [-1.84, 0.505], [-1.93, 0.475], [-1.925, 0.37], [-1.8, 0.372], [-1.64, 0.378],
+      ]
+      this.add(extrudeSide(endplate, 0.024, 0.008), this.mats.carbon, side * 0.738, 0, 0)
+    }
+  }
+
+  // --------------------------------------------------------------- wheels
   private buildWheels(): void {
-    for (const w of CAR.wheels) {
-      const outward = Math.sign(w.x)
-      const hub = new THREE.Group()
-      hub.position.set(w.x, -0.106, w.z)
-      this.root.add(hub)
-      this.hubs.push(hub)
+    CAR.wheels.forEach((w) => {
+      const side: 1 | -1 = w.x >= 0 ? 1 : -1
+      const wheel = createWheelAssembly(this.mats, {
+        radius: CAR.wheelRadius,
+        width: w.front ? 0.245 : 0.285,
+        side,
+        style: this.wheelStyle,
+      })
+      this.root.add(wheel.hub)
+      this.hubs.push(wheel.hub)
+      this.spins.push(wheel.spin)
+    })
+  }
 
-      const spin = new THREE.Group()
-      hub.add(spin)
-      this.spins.push(spin)
-      const addWheelPart = (
-        geo: THREE.BufferGeometry,
-        mat: THREE.Material,
-        x = 0,
-        y = 0,
-        z = 0,
-        rx = 0,
-        parent: THREE.Object3D = spin,
-      ) => {
-        const m = new THREE.Mesh(geo, mat)
-        m.position.set(x, y, z)
-        m.rotation.x = rx
-        m.castShadow = true
-        parent.add(m)
-      }
+  // -------------------------------------------------------------- identity
+  /** Change the body paint without rebuilding the model. */
+  setPaint(paintColor: number): void {
+    this.mats.paint.color.setHex(paintColor)
+  }
 
-      // Tire: open tread band and two rounded shoulders (keeps the rim visible)
-      const tireGeo = new THREE.CylinderGeometry(0.3, 0.3, 0.215, 36, 1, true)
-      tireGeo.rotateZ(Math.PI / 2)
-      this.tire.side = THREE.DoubleSide
-      addWheelPart(tireGeo, this.tire)
-      const shoulderGeo = new THREE.TorusGeometry(0.283, 0.05, 10, 36)
-      shoulderGeo.rotateY(Math.PI / 2)
-      addWheelPart(shoulderGeo, this.tire, 0.095)
-      addWheelPart(shoulderGeo, this.tire, -0.095)
+  /** Change the side roundel number without rebuilding the model. */
+  setNumber(numberText: string): void {
+    if (numberText === this.roundelNumber) return
+    this.roundelNumber = numberText
+    const tex = createRoundelTexture(this.anisotropy, numberText)
+    for (const mat of this.roundelMaterials) {
+      const old = mat.map
+      mat.map = tex
+      mat.needsUpdate = true
+      old?.dispose()
+    }
+  }
 
-      // Rim
-      const barrelGeo = new THREE.CylinderGeometry(0.238, 0.238, 0.2, 32, 1, true)
-      barrelGeo.rotateZ(Math.PI / 2)
-      addWheelPart(barrelGeo, this.bronze)
-      const lipGeo = new THREE.TorusGeometry(0.236, 0.02, 8, 36)
-      lipGeo.rotateY(Math.PI / 2)
-      addWheelPart(lipGeo, this.bronze, 0.104)
-      addWheelPart(lipGeo, this.bronze, -0.104)
+  /**
+   * Swap the wheel style on an existing car (showroom customisation).
+   * Rebuilds only the four wheel assemblies; geometry and rim materials are
+   * shared from cache.
+   */
+  setWheels(style: WheelStyleId): void {
+    if (style === this.wheelStyle) return
+    for (const hub of this.hubs) this.root.remove(hub)
+    this.hubs.length = 0
+    this.spins.length = 0
+    this.wheelStyle = style
+    this.buildWheels()
+    this.updateWheels(0, [CAR.suspensionRest, CAR.suspensionRest, CAR.suspensionRest, CAR.suspensionRest], [0, 0, 0, 0])
+  }
 
-      // Five twin spokes
-      const spokeGeo = new THREE.BoxGeometry(0.03, 0.215, 0.026)
-      for (let k = 0; k < 5; k++) {
-        const arm = new THREE.Group()
-        arm.rotation.x = (k * Math.PI * 2) / 5
-        spin.add(arm)
-        for (const s of [-1, 1]) {
-          const pair = new THREE.Group()
-          pair.rotation.x = s * 0.16
-          arm.add(pair)
-          addWheelPart(spokeGeo, this.bronze, outward * 0.086, 0.118, 0, 0, pair)
-        }
-      }
-
-      // Center cap, brake disc, caliper
-      const capGeo = new THREE.CylinderGeometry(0.06, 0.06, 0.05, 18)
-      capGeo.rotateZ(Math.PI / 2)
-      addWheelPart(capGeo, this.darkSteel, outward * 0.1)
-      const discGeo = new THREE.CylinderGeometry(0.185, 0.185, 0.026, 28)
-      discGeo.rotateZ(Math.PI / 2)
-      addWheelPart(discGeo, this.disc, 0)
-      const hatGeo = new THREE.CylinderGeometry(0.075, 0.075, 0.045, 16)
-      hatGeo.rotateZ(Math.PI / 2)
-      addWheelPart(hatGeo, this.darkSteel, outward * 0.012)
-
-      const caliperGeo = new THREE.BoxGeometry(0.08, 0.115, 0.17)
-      addWheelPart(caliperGeo, this.caliper, outward * 0.02, 0.06, -0.15, 0.38, hub)
+  /** Recolour the body and side roundels for an opponent car. */
+  applyIdentity(paintColor: number, numberText: string, anisotropy: number): void {
+    this.mats.paint.color.setHex(paintColor)
+    this.roundelNumber = numberText
+    const tex = createRoundelTexture(anisotropy, numberText)
+    for (const mat of this.roundelMaterials) {
+      const old = mat.map
+      mat.map = tex
+      mat.needsUpdate = true
+      old?.dispose()
     }
   }
 
@@ -380,7 +642,7 @@ export class CarModel {
   }
 
   setBraking(active: boolean): void {
-    const target = active ? 3.4 : 0.95
-    this.brakeLightMat.emissiveIntensity += (target - this.brakeLightMat.emissiveIntensity) * 0.35
+    const target = active ? 2.5 : 0.7
+    this.mats.tail.emissiveIntensity += (target - this.mats.tail.emissiveIntensity) * 0.35
   }
 }

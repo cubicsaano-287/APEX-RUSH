@@ -1,40 +1,71 @@
-/** Keyboard and touch input. */
+/** Keyboard and touch input. Key bindings can be overridden per action. */
 
 const PREVENT_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'])
-const HOLD_ACTIONS = ['throttle', 'brake', 'left', 'right', 'handbrake'] as const
-const QUEUED_ACTIONS: Record<string, InputAction> = { cam: 'camera', pause: 'pause', reset: 'reset' }
-
+const HOLD_ACTIONS = ['throttle', 'brake', 'left', 'right', 'handbrake', 'nitro'] as const
 type HoldAction = (typeof HOLD_ACTIONS)[number]
 export type InputAction = 'camera' | 'pause' | 'reset'
+export type InputBinding = HoldAction | InputAction
+
+/** Default keyboard layout. Pass overrides to the Input constructor to remap. */
+export const DEFAULT_BINDINGS: Readonly<Record<InputBinding, readonly string[]>> = {
+  throttle: ['KeyW', 'ArrowUp'],
+  brake: ['KeyS', 'ArrowDown'],
+  left: ['KeyA', 'ArrowLeft'],
+  right: ['KeyD', 'ArrowRight'],
+  handbrake: ['Space'],
+  nitro: ['ShiftLeft', 'ShiftRight'],
+  camera: ['KeyC'],
+  pause: ['Escape'],
+  reset: ['KeyR'],
+}
+
+export type InputBindings = Partial<Record<InputBinding, readonly string[]>>
 
 const isHoldAction = (act: string): act is HoldAction => (HOLD_ACTIONS as readonly string[]).includes(act)
 
 export class Input {
   private keys = new Set<string>()
+  private readonly bindings: Record<InputBinding, readonly string[]>
   private touch: Record<HoldAction, boolean> = {
     throttle: false,
     brake: false,
     left: false,
     right: false,
     handbrake: false,
+    nitro: false,
   }
   private queued = new Set<InputAction>()
   private touchRoot: HTMLDivElement | null = null
 
-  constructor() {
+  constructor(bindings: InputBindings = {}) {
+    this.bindings = { ...DEFAULT_BINDINGS, ...bindings }
     window.addEventListener('keydown', this.onKeyDown)
     window.addEventListener('keyup', this.onKeyUp)
     window.addEventListener('blur', this.clearHeld)
     document.addEventListener('visibilitychange', this.onVisibility)
   }
 
+  /** True when any key bound to the action is held. */
+  private held(action: InputBinding): boolean {
+    for (const code of this.bindings[action]) if (this.keys.has(code)) return true
+    return false
+  }
+
   private onKeyDown = (e: KeyboardEvent): void => {
+    // Let focused menu controls handle their own keys (Space/Enter activate a
+    // button, arrows move a slider or menu focus, Escape still toggles pause).
+    const target = e.target instanceof HTMLElement ? e.target : null
+    if (target && target.closest('input, textarea, select, button, [contenteditable="true"]')) {
+      if (e.repeat) return
+      if (this.bindings.pause.includes(e.code)) this.queued.add('pause')
+      return
+    }
     if (PREVENT_KEYS.has(e.code)) e.preventDefault()
     if (e.repeat) return
     this.keys.add(e.code)
-    if (e.code === 'KeyR') this.queued.add('reset')
-    if (e.code === 'KeyC') this.queued.add('camera')
-    if (e.code === 'Escape') this.queued.add('pause')
+    if (this.bindings.reset.includes(e.code)) this.queued.add('reset')
+    if (this.bindings.camera.includes(e.code)) this.queued.add('camera')
+    if (this.bindings.pause.includes(e.code)) this.queued.add('pause')
   }
 
   private onKeyUp = (e: KeyboardEvent): void => {
@@ -53,23 +84,28 @@ export class Input {
 
   /** Throttle input, 0..1 */
   get throttle(): number {
-    return this.keys.has('KeyW') || this.keys.has('ArrowUp') || this.touch.throttle ? 1 : 0
+    return this.held('throttle') || this.touch.throttle ? 1 : 0
   }
 
   /** Brake / reverse input, 0..1 */
   get brake(): number {
-    return this.keys.has('KeyS') || this.keys.has('ArrowDown') || this.touch.brake ? 1 : 0
+    return this.held('brake') || this.touch.brake ? 1 : 0
   }
 
   /** Steering input: +1 = left, -1 = right. */
   get steer(): number {
-    const left = this.keys.has('KeyA') || this.keys.has('ArrowLeft') || this.touch.left ? 1 : 0
-    const right = this.keys.has('KeyD') || this.keys.has('ArrowRight') || this.touch.right ? 1 : 0
+    const left = this.held('left') || this.touch.left ? 1 : 0
+    const right = this.held('right') || this.touch.right ? 1 : 0
     return left - right
   }
 
   get handbrake(): boolean {
-    return this.keys.has('Space') || this.touch.handbrake
+    return this.held('handbrake') || this.touch.handbrake
+  }
+
+  /** True while the nitro control is held (keyboard or touch). */
+  get nitro(): boolean {
+    return this.held('nitro') || this.touch.nitro
   }
 
   /** Read and clear a one-shot action (camera, pause, reset). */
@@ -101,7 +137,10 @@ export class Input {
         <button class="t-btn" data-act="right" aria-label="Steer right">▶</button>
       </div>
       <div class="touch-cluster touch-pedals">
-        <button class="t-btn small" data-act="handbrake" aria-label="Handbrake">DRIFT</button>
+        <div class="touch-aux-row">
+          <button class="t-btn small nitro" data-act="nitro" aria-label="Nitro boost">NITRO</button>
+          <button class="t-btn small" data-act="handbrake" aria-label="Handbrake">DRIFT</button>
+        </div>
         <div class="touch-pedal-row">
           <button class="t-btn" data-act="brake" aria-label="Brake">BRAKE</button>
           <button class="t-btn accent" data-act="throttle" aria-label="Throttle">GAS</button>
@@ -117,10 +156,14 @@ export class Input {
         e.preventDefault()
         btn.classList.add('pressed')
         if (isHoldAction(act)) {
-          btn.setPointerCapture(e.pointerId)
+          try {
+            btn.setPointerCapture(e.pointerId)
+          } catch {
+            // Synthetic pointer events do not have an active pointer to capture.
+          }
           this.touch[act] = true
-        } else if (QUEUED_ACTIONS[act]) {
-          this.queued.add(QUEUED_ACTIONS[act])
+        } else if (act === 'pause' || act === 'cam' || act === 'reset') {
+          this.queued.add(act === 'cam' ? 'camera' : act)
         }
       })
       const release = (): void => {

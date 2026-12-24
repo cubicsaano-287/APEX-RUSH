@@ -45,6 +45,8 @@ export class ChaseCamera {
   private fov: number
   private cut = false
   private obstacleQuery: ObstacleQuery | null = null
+  /** Player FOV offset in degrees from the camera settings. */
+  fovOffset = 0
 
   constructor(camera: THREE.PerspectiveCamera) {
     this.camera = camera
@@ -59,6 +61,16 @@ export class ChaseCamera {
   cycleMode(): string {
     this.modeIndex = (this.modeIndex + 1) % CAMERA_MODES.length
     this.cut = true
+    return this.modeName
+  }
+
+  /** Select a camera preset by name (used by the menu camera setting). */
+  setModeByName(name: string): string {
+    const index = CAMERA_MODES.findIndex((m) => m.name.toLowerCase() === name.toLowerCase())
+    if (index >= 0) {
+      this.modeIndex = index
+      this.cut = true
+    }
     return this.modeName
   }
 
@@ -107,7 +119,7 @@ export class ChaseCamera {
     this.overhead = 0
 
     const fovTarget =
-      mode.fov + (mode.maxFov - mode.fov) * Math.pow(ratio, 1.15) + this.fovKick(vehicle)
+      mode.fov + this.fovOffset + (mode.maxFov - mode.fov) * Math.pow(ratio, 1.15) + this.fovKick(vehicle)
     this.fov = snap ? fovTarget : this.fov + (fovTarget - this.fov) * smooth(3.2, dt)
     if (Math.abs(this.camera.fov - this.fov) > 0.01) {
       this.camera.fov = this.fov
@@ -240,7 +252,7 @@ export class ChaseCamera {
     this.camera.lookAt(this.look)
 
     const fovTarget =
-      mode.fov + (mode.maxFov - mode.fov) * Math.pow(ratio, 1.15) + this.fovKick(vehicle)
+      mode.fov + this.fovOffset + (mode.maxFov - mode.fov) * Math.pow(ratio, 1.15) + this.fovKick(vehicle)
     this.fov = snap ? fovTarget : this.fov + (fovTarget - this.fov) * smooth(3.2, dt)
     if (Math.abs(this.camera.fov - this.fov) > 0.01) {
       this.camera.fov = this.fov
