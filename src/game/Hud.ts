@@ -295,6 +295,16 @@ export class Hud {
     bg.stroke()
   }
 
+  /** The Time Trial overlay replaces the lap and position panels. */
+  setTimeTrialMode(): void {
+    this.root.classList.add('tt-mode')
+  }
+
+  /** Root HUD element, used to host the Time Trial overlay. */
+  get element(): HTMLElement {
+    return this.root
+  }
+
   /** Career races show "lap/total" in the lap panel. Pass null to clear. */
   setTotalLaps(total: number | null): void {
     this.totalLaps = total !== null && total > 0 ? Math.round(total) : null

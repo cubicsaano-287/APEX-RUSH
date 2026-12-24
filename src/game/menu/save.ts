@@ -11,6 +11,11 @@ import {
 import { UPGRADE_CATEGORY_IDS, clampUpgradeLevel } from '../vehicles/upgrades'
 import type { UpgradeCategoryId, WheelStyleId } from '../vehicles/types'
 import { createDefaultCareerData, sanitizeCareerData, type CareerSaveData } from '../career/saveData'
+import {
+  createDefaultTimeTrialData,
+  sanitizeTimeTrialData,
+  type TimeTrialSaveData,
+} from '../timetrial/saveData'
 
 const STORAGE_KEY = 'apex-rush.save.v1'
 export const XP_PER_LEVEL = 1000
@@ -86,6 +91,8 @@ export interface SaveData {
   history: LapRecord[]
   /** Career progress, added in place without losing existing save data. */
   career: CareerSaveData
+  /** Time Trial records and settings, stored separately from Career. */
+  timeTrial: TimeTrialSaveData
 }
 
 export interface LapReward {
@@ -132,6 +139,7 @@ function defaultSave(): SaveData {
     bestLaps: {},
     history: [],
     career: createDefaultCareerData(),
+    timeTrial: createDefaultTimeTrialData(),
   }
 }
 
@@ -224,6 +232,7 @@ function sanitize(raw: unknown): SaveData {
     bestLaps,
     history,
     career: sanitizeCareerData(d.career),
+    timeTrial: sanitizeTimeTrialData(d.timeTrial),
   }
 }
 

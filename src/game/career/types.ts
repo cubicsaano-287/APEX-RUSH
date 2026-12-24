@@ -1,6 +1,7 @@
 import type { EnvironmentId } from '../environments'
 import type { TimeMode, WeatherMode } from '../weather/types'
 import type { VehicleDiscipline, VehicleTier } from '../vehicles/types'
+import type { TimeTrialConfig } from '../timetrial/types'
 
 /** Career tiers use the same D..S scale as the vehicle catalogue. */
 export type CareerTier = VehicleTier
@@ -97,4 +98,6 @@ export interface CareerRaceConfig {
 /** Options used by the menu when it launches a race. */
 export interface GameLaunch {
   race?: CareerRaceConfig
+  /** When set, the drive is a solo Time Trial session. */
+  timeTrial?: TimeTrialConfig
 }

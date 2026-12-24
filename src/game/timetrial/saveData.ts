@@ -1,4 +1,4 @@
-import type { CameraChoice } from '../menu/save'
+import type { CameraChoice, SteerChoice, WetAssistChoice } from '../menu/save'
 import type { TimeMode, WeatherMode } from '../weather/types'
 import { isVehicleId } from '../vehicles/definitions'
 import type { VehicleDiscipline } from '../vehicles/types'
@@ -11,12 +11,42 @@ import type {
   TimeTrialSettings,
 } from './types'
 
+export type { TimeTrialSaveData } from './types'
+
 export const GHOST_FRAME_STRIDE = 6
 export const MAX_GHOST_FRAMES = 6200
 const MAX_TT_RECORDS = CIRCUITS.length * 64
 
 export const ALLOWED_LAPS: readonly number[] = [0, 3, 5, 10]
 export const DIFFICULTY_ORDER: readonly TimeTrialDifficulty[] = ['assisted', 'standard', 'expert']
+
+/**
+ * Driving difficulty presets. Each one maps to the existing steering and wet
+ * assist settings, so vehicle physics and the gearbox stay unchanged.
+ */
+export const DIFFICULTY_PRESETS: Record<
+  TimeTrialDifficulty,
+  { label: string; steering: SteerChoice; wetAssist: WetAssistChoice; note: string }
+> = {
+  assisted: {
+    label: 'ASSISTED',
+    steering: 'touring',
+    wetAssist: 'assisted',
+    note: 'Assisted: calmer steering and stronger wet grip for clean laps.',
+  },
+  standard: {
+    label: 'STANDARD',
+    steering: 'standard',
+    wetAssist: 'standard',
+    note: 'Standard: default steering and wet grip settings.',
+  },
+  expert: {
+    label: 'EXPERT',
+    steering: 'sharp',
+    wetAssist: 'standard',
+    note: 'Expert: sharper steering and standard wet grip. Less forgiving, faster when clean.',
+  },
+}
 const CAMERAS: readonly CameraChoice[] = ['chase', 'far', 'hood']
 const TIMES: readonly TimeMode[] = ['auto', 'day', 'sunset', 'night']
 const WEATHERS: readonly WeatherMode[] = ['clear', 'rain']
@@ -131,8 +161,11 @@ function sanitizeRecord(circuitId: string, vehicleId: string, raw: unknown): Tim
   }
 }
 
-export function sanitizeTimeTrialSettings(raw: unknown): TimeTrialSettings {
-  const base = createDefaultTimeTrialSettings()
+export function sanitizeTimeTrialSettings(
+  raw: unknown,
+  fallback: TimeTrialSettings = createDefaultTimeTrialSettings(),
+): TimeTrialSettings {
+  const base = fallback
   if (!raw || typeof raw !== 'object') return base
   const s = raw as Record<string, unknown>
   const oneOf = <T extends string>(v: unknown, allowed: readonly T[], fallback: T): T =>

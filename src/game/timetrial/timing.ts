@@ -277,9 +277,14 @@ export class TimeTrialTiming {
     const lapMsFinal = Math.max(0, Math.round(lineMs))
     const completedSectors = this.maxSector >= SECTOR_COUNT - 1
     const tooShort = lapMsFinal < this.minLapMs
-    if (!completedSectors || tooShort) {
+    if (!completedSectors) {
       // Crossing the line without a full circuit is ignored, not counted.
-      if (!this.currentInvalid) this.currentInvalid = tooShort ? 'TOO FAST' : 'SHORTCUT'
+      if (!this.currentInvalid) this.currentInvalid = 'SHORTCUT'
+      return
+    }
+    if (tooShort) {
+      // Crossed every sector but faster than any real car can go.
+      if (!this.currentInvalid) this.currentInvalid = 'TOO FAST'
       return
     }
 

@@ -31,7 +31,28 @@ import {
   STEER_SCALE,
 } from './menu/save'
 import { getEffectiveVehicleTuning, getSelectedVehicle, getVehicleLook } from './vehicles/garage'
+import { getVehicleDefinition } from './vehicles/definitions'
 import { buildCareerAIProfiles } from './career/ai'
+import {
+  TRACK_COUNT,
+  TRACK_LENGTH_M,
+  circuitsShareLayout,
+  getCircuit,
+  type CircuitDefinition,
+} from './timetrial/circuits'
+import { GhostCar, GhostRecorder } from './timetrial/ghost'
+import { TimeTrialHud } from './timetrial/TimeTrialHud'
+import { mountTimeTrialResults } from './timetrial/TimeTrialResults'
+import { TimeTrialTiming } from './timetrial/timing'
+import {
+  buildTimeTrialReference,
+  getTimeTrialRecord,
+  recordTimeTrialLap,
+  saveTimeTrialGhost,
+  storePendingTimeTrialLaunch,
+} from './timetrial/records'
+import { DIFFICULTY_PRESETS } from './timetrial/saveData'
+import type { LapResult, TimeTrialConfig, TimeTrialSummary } from './timetrial/types'
 import {
   recordCareerRound,
   type CareerRaceOutcome,
@@ -51,6 +72,8 @@ export interface GameOptions {
   climate?: ClimateOverrides
   /** When set, the drive is a Career Mode race with a lap limit and results screen. */
   career?: CareerRaceConfig
+  /** When set, the drive is a solo Time Trial session. */
+  timeTrial?: TimeTrialConfig
 }
 
 /** Top level game loop: physics stepping, lap timing, HUD and rendering. */
@@ -71,7 +94,9 @@ export class Game {
   readonly climate: ClimateSystem
   readonly rain: RainSystem
   readonly career: CareerRaceConfig | null
+  readonly timeTrial: TimeTrialConfig | null
   lastCareerSummary: CareerRoundSummary | null = null
+  lastTimeTrialSummary: TimeTrialSummary | null = null
   climateFrame: ClimateFrame
   private readonly audioPanel: AudioPanel
   private readonly nitroFx: NitroEffects
@@ -99,6 +124,16 @@ export class Game {
   private careerVehicleId = ''
   private maxMphLap = 0
   private readonly wetAssistMul: number
+  private ttTiming: TimeTrialTiming | null = null
+  private ttHud: TimeTrialHud | null = null
+  private ttRecorder: GhostRecorder | null = null
+  private ttGhost: GhostCar | null = null
+  private ttCircuit: CircuitDefinition | null = null
+  private ttGhostHasLap = false
+  private ttStartBestMs: number | null = null
+  private ttSessionImproved = false
+  private ttGhostSaved = false
+  private ttResultsOverlay: { element: HTMLElement; dispose: () => void } | null = null
 
   constructor(
     container: HTMLElement,
@@ -109,15 +144,30 @@ export class Game {
     const save = getSave()
     const settings = save.settings
     this.career = options.career ?? null
-    this.wetAssistMul = settings.driving.wetAssist === 'assisted' ? 0.65 : 1
-    this.environment = environment ?? getEnvironment(this.career ? this.career.envId : resolveInitialEnvironmentId())
-    const climateOverrides: ClimateOverrides | undefined = this.career
+    this.timeTrial = options.timeTrial ?? null
+    const tt = this.timeTrial
+    this.ttCircuit = tt ? getCircuit(tt.circuitId) ?? null : null
+    this.wetAssistMul = tt
+      ? DIFFICULTY_PRESETS[tt.difficulty].wetAssist === 'assisted'
+        ? 0.65
+        : 1
+      : settings.driving.wetAssist === 'assisted'
+        ? 0.65
+        : 1
+    this.environment = environment ?? getEnvironment(tt ? tt.envId : this.career ? this.career.envId : resolveInitialEnvironmentId())
+    const climateOverrides: ClimateOverrides | undefined = tt
       ? {
-          timeMode: this.career.timeMode,
-          weatherMode: this.career.weatherMode,
+          timeMode: tt.timeMode,
+          weatherMode: tt.weatherMode,
           quality: options.climate?.quality,
         }
-      : options.climate
+      : this.career
+        ? {
+            timeMode: this.career.timeMode,
+            weatherMode: this.career.weatherMode,
+            quality: options.climate?.quality,
+          }
+        : options.climate
     this.climate = new ClimateSystem(this.environment, climateOverrides)
     this.climateFrame = this.climate.update(0)
     this.world = new World(canvas, this.environment)
@@ -143,7 +193,7 @@ export class Game {
       vehicleTuning,
     )
     this.vehicle.spawn(this.data, 0)
-    this.vehicle.steerScale = STEER_SCALE[settings.driving.steering]
+    this.vehicle.steerScale = STEER_SCALE[tt ? DIFFICULTY_PRESETS[tt.difficulty].steering : settings.driving.steering]
     this.vehicle.model.setPaint(vehicleLook.paint)
     this.vehicle.model.setWheels(vehicleLook.wheels)
     this.vehicle.model.setNumber(vehicleLook.number)
@@ -155,9 +205,11 @@ export class Game {
       this.data,
       this.raceLine,
       this.vehicle,
-      this.career
-        ? { totalLaps: this.career.totalLaps, profiles: buildCareerAIProfiles(this.career.ai) }
-        : {},
+      this.timeTrial
+        ? { profiles: [] }
+        : this.career
+          ? { totalLaps: this.career.totalLaps, profiles: buildCareerAIProfiles(this.career.ai) }
+          : {},
     )
 
     this.nitro = new NitroSystem(vehicleTuning.nitroCapacityMul, vehicleTuning.nitroRegenMul)
@@ -185,13 +237,28 @@ export class Game {
       )
       return hit ? hit.timeOfImpact : maxDist
     })
-    this.chase.setModeByName(CAMERA_MODE_NAME[settings.camera.mode])
+    this.chase.setModeByName(CAMERA_MODE_NAME[tt ? tt.camera : settings.camera.mode])
     this.chase.fovOffset = settings.camera.fov
     this.chase.snap(this.vehicle, this.data.yawAt(0))
 
     this.hud = new Hud(container, this.data, this.environment)
-    if (this.career) this.hud.setTotalLaps(this.career.totalLaps)
+    if (tt) {
+      this.hud.setTotalLaps(tt.totalLaps > 0 ? tt.totalLaps : null)
+      this.hud.setTimeTrialMode()
+      this.ttHud = new TimeTrialHud(this.hud.element, tt)
+      this.ttRecorder = new GhostRecorder()
+    } else if (this.career) {
+      this.hud.setTotalLaps(this.career.totalLaps)
+    }
     this.hud.setCameraName(this.chase.modeName)
+    if (tt && this.ttCircuit) {
+      const record = getTimeTrialRecord(tt.circuitId, selectedVehicle.id)
+      this.ttStartBestMs = record?.bestMs ?? null
+      this.ttGhostHasLap = !!record?.ghost
+      this.ttGhost = new GhostCar(this.world.scene, this.world.maxAnisotropy, vehicleLook)
+      this.ttGhost.setLap(record?.ghost ?? null, TRACK_COUNT)
+      this.ttGhost.setEnabled(tt.ghostEnabled)
+    }
     if (settings.controls.preset === 'arrows') {
       const hint = container.querySelector<HTMLElement>('#hud-hint')
       if (hint) {
@@ -209,10 +276,12 @@ export class Game {
     this.audioPanel = new AudioPanel(this.hud.pauseOverlay, this.audio, {
       onResume: () => this.setPaused(false),
       onExit: () => this.exitToMenu(),
-      exitLabel: this.career ? 'EXIT TO CAREER' : undefined,
+      exitLabel: this.career ? 'EXIT TO CAREER' : tt ? 'EXIT TO TIME TRIAL' : undefined,
+      onFinish: tt ? () => this.finishTimeTrialSession() : undefined,
+      finishLabel: 'END SESSION & VIEW RESULTS',
     })
-    // Career races use the event's own time and weather, so live panels are hidden.
-    if (!this.career) {
+    // Career and Time Trial sessions use their own conditions, so live panels are hidden.
+    if (!this.career && !this.timeTrial) {
       new ClimatePanel(this.hud.pauseOverlay, this.climate, this.audio)
       new EnvironmentSwitcher(this.hud.pauseOverlay, this.environment)
     }
@@ -274,13 +343,19 @@ export class Game {
     }
   }
 
-  /** Leave the drive and reload into the main menu. */
+  /** Leave the drive and reload into the main menu or mode setup. */
   private exitToMenu(): void {
     const url = new URL(window.location.href)
     url.searchParams.delete('play')
+    url.searchParams.delete('env')
+    url.searchParams.delete('tt')
+    url.searchParams.delete('tttab')
     if (this.career) {
-      url.searchParams.delete('env')
+      url.searchParams.delete('timetrial')
       url.searchParams.set('career', '1')
+    } else if (this.timeTrial) {
+      url.searchParams.delete('career')
+      url.searchParams.set('timetrial', '1')
     }
     window.location.href = url.toString()
   }
@@ -394,14 +469,22 @@ export class Game {
       paused: this.paused || this.state === 'finished',
     })
 
-    const lapTimeMs = this.state === 'racing' ? (this.raceTime - this.lapStart) * 1000 : 0
+    const nowMs = Math.round(this.raceTime * 1000)
+    const tt = this.ttTiming
+    const lapTimeMs = tt
+      ? this.state === 'racing'
+        ? tt.currentLapMs(nowMs)
+        : 0
+      : this.state === 'racing'
+        ? (this.raceTime - this.lapStart) * 1000
+        : 0
     this.hud.update({
       speedMph: this.vehicle.speedMph,
       throttle: !this.paused && this.state === 'racing' ? this.input.throttle : 0,
-      lap: this.lap,
+      lap: tt ? tt.currentLapNumber : this.lap,
       lapTimeMs,
-      bestMs: this.bestMs,
-      lastMs: this.lastMs,
+      bestMs: tt ? tt.sessionBestMs : this.bestMs,
+      lastMs: tt ? tt.lastLapMs : this.lastMs,
       carX: this.vehicle.position.x,
       carZ: this.vehicle.position.z,
       carYaw: this.vehicle.yawAngle,
@@ -414,6 +497,38 @@ export class Game {
       gear: this.vehicle.gearbox.label,
       rpm: this.vehicle.gearbox.rpm,
     })
+
+    // Time Trial HUD and personal-best ghost playback.
+    if (this.ttHud && this.timeTrial) {
+      const running = this.state === 'racing' && !this.paused
+      const currentLapMs = tt ? tt.currentLapMs(nowMs) : 0
+      let ghostState: 'on' | 'off' | 'none'
+      if (!this.timeTrial.ghostEnabled) {
+        ghostState = 'off'
+        this.ttGhost?.hide()
+      } else if (!this.ttGhostHasLap || !this.ttGhost) {
+        ghostState = 'none'
+        this.ttGhost?.hide()
+      } else {
+        ghostState = 'on'
+        if (running) this.ttGhost.update(currentLapMs)
+        else this.ttGhost.hide()
+      }
+      this.ttHud.update({
+        sessionMs: this.state === 'racing' || this.state === 'finished' ? Math.max(0, nowMs) : 0,
+        lap: tt ? tt.currentLapNumber : 1,
+        currentLapMs: this.state === 'racing' ? currentLapMs : 0,
+        lastLapMs: tt?.lastLapMs ?? null,
+        sessionBestMs: tt?.sessionBestMs ?? null,
+        personalBestMs: tt ? tt.personalBestMs : this.ttStartBestMs,
+        deltaMs: running && tt ? tt.liveDeltaMs(nowMs, this.vehicle.trackIndex) : null,
+        currentSector: tt ? tt.currentSector : 1,
+        sectorSplits: tt ? tt.sectorSplits : [],
+        sectorBestMs: tt ? tt.currentReference.sectorBestMs : [null, null, null],
+        ghostState,
+        invalidText: tt ? tt.invalidText : '',
+      })
+    }
   }
 
   private updateCountdown(dt: number): void {
@@ -432,6 +547,7 @@ export class Game {
         this.raceCarContacts = 0
         this.maxMphLap = 0
         this.goTimer = 0.95
+        if (this.timeTrial) this.beginTimeTrialSession()
         this.hud.setCountdown('GO!')
         this.setStartLights('green')
       } else if (this.countdown > 2.4) {
@@ -471,7 +587,8 @@ export class Game {
     if (this.vehicle.position.y < -4) this.recover()
     if (racing) {
       this.maxMphLap = Math.max(this.maxMphLap, this.vehicle.speedMph)
-      this.updateLapProgress()
+      if (this.timeTrial) this.updateTimeTrialLap()
+      else this.updateLapProgress()
     }
   }
 
@@ -601,8 +718,222 @@ export class Game {
     this.audio.onVehicleReset()
     this.vehicle.recover(this.data)
     this.raceField.resyncPlayer(this.vehicle.trackIndex)
+    // A reset gives no advantage: the current Time Trial lap becomes invalid.
+    if (this.ttTiming) this.ttTiming.invalidate('RESET', this.vehicle.trackIndex)
     this.chase.snap(this.vehicle, this.vehicle.yawAngle)
     this.lastTime = performance.now()
     this.accumulator = 0
+  }
+
+  // -------------------------------------------------------------- Time Trial
+
+  /** Create the timing session, ghost lap and recorder at the green light. */
+  private beginTimeTrialSession(): void {
+    const tt = this.timeTrial
+    if (!tt) return
+    const reference = buildTimeTrialReference(tt.circuitId, this.careerVehicleId)
+    this.ttTiming = new TimeTrialTiming({
+      trackCount: TRACK_COUNT,
+      trackLengthM: TRACK_LENGTH_M,
+      totalLaps: tt.totalLaps,
+      reference,
+    })
+    this.ttTiming.begin(0)
+    this.ttRecorder?.reset()
+    const record = getTimeTrialRecord(tt.circuitId, this.careerVehicleId)
+    this.ttStartBestMs = record?.bestMs ?? null
+    this.ttSessionImproved = false
+    this.ttGhostSaved = false
+    this.ttGhostHasLap = !!record?.ghost
+    this.ttGhost?.setLap(record?.ghost ?? null, TRACK_COUNT)
+    this.ttGhost?.setEnabled(tt.ghostEnabled)
+    this.ttGhost?.hide()
+  }
+
+  /** One fixed step of Time Trial lap, sector and ghost recording. */
+  private updateTimeTrialLap(): void {
+    const tt = this.timeTrial
+    const timing = this.ttTiming
+    if (!tt || !timing) return
+    const nowMs = Math.round(this.raceTime * 1000)
+    timing.update(this.vehicle.trackIndex, nowMs, this.vehicle.speedMph)
+    const lapMs = timing.currentLapMs(nowMs)
+    this.ttRecorder?.sample(
+      lapMs,
+      this.vehicle.position.x,
+      this.vehicle.position.y,
+      this.vehicle.position.z,
+      this.vehicle.yawAngle,
+      this.vehicle.trackIndex,
+    )
+    for (const ev of timing.drainEvents()) {
+      if (ev.type === 'sector') {
+        this.ttHud?.onSector(ev)
+      } else if (ev.type === 'lap') {
+        this.handleTimeTrialLap(ev.lap)
+      } else if (ev.type === 'complete') {
+        this.finishTimeTrialSession()
+        break
+      }
+    }
+  }
+
+  /** Save one completed lap, its records and the personal-best ghost. */
+  private handleTimeTrialLap(lap: LapResult): void {
+    const tt = this.timeTrial
+    const timing = this.ttTiming
+    if (!tt || !timing) return
+    const vehicleId = this.careerVehicleId
+    const result = recordTimeTrialLap(tt.circuitId, vehicleId, lap)
+    if (lap.valid) {
+      const ghost = this.ttRecorder?.build(lap.timeMs) ?? null
+      if (result.newBest) {
+        this.ttSessionImproved = true
+        if (ghost && saveTimeTrialGhost(tt.circuitId, vehicleId, ghost)) this.ttGhostSaved = true
+      }
+      // Next lap races the newest personal best and its ghost.
+      timing.setReference(buildTimeTrialReference(tt.circuitId, vehicleId))
+      const record = getTimeTrialRecord(tt.circuitId, vehicleId)
+      this.ttGhostHasLap = !!record?.ghost
+      this.ttGhost?.setLap(record?.ghost ?? null, TRACK_COUNT)
+    }
+    this.ttRecorder?.reset()
+    this.ttHud?.onLap(lap, result.previousBestMs)
+  }
+
+  /** Freeze the session, build the summary and show the results screen. */
+  private finishTimeTrialSession(): void {
+    const tt = this.timeTrial
+    const circuit = this.ttCircuit
+    if (!tt || !circuit || this.state === 'finished') return
+    this.state = 'finished'
+    this.nitro.cancel()
+    this.hud.setCountdown(null)
+    this.ttGhost?.hide()
+    if (this.paused) {
+      this.paused = false
+      this.hud.setPaused(false)
+      this.audioPanel.close()
+      this.audio.setPaused(false)
+    }
+    const timing = this.ttTiming
+    // Capture before stop(): stop() marks timing as finished.
+    const endedEarly = !(timing?.isFinished ?? false)
+    timing?.stop()
+    const laps: LapResult[] = timing
+      ? timing.results.map((l) => ({
+          ...l,
+          sectorMs: l.sectorMs ? ([...l.sectorMs] as [number, number, number]) : null,
+          sectorDeltaMs: [...l.sectorDeltaMs] as [number | null, number | null, number | null],
+        }))
+      : []
+    const validLaps = laps.filter((l) => l.valid)
+    const bestLapMs = validLaps.length > 0 ? Math.min(...validLaps.map((l) => l.timeMs)) : null
+    const averageLapMs =
+      validLaps.length > 0
+        ? Math.round(validLaps.reduce((sum, l) => sum + l.timeMs, 0) / validLaps.length)
+        : null
+    const record = getTimeTrialRecord(tt.circuitId, this.careerVehicleId)
+    const previousBestMs = this.ttStartBestMs
+    const newBestMs = record?.bestMs ?? null
+    const improved =
+      this.ttSessionImproved &&
+      newBestMs !== null &&
+      (previousBestMs === null || newBestMs < previousBestMs)
+    const improvementMs = improved && previousBestMs !== null && newBestMs !== null ? previousBestMs - newBestMs : null
+    const def = getVehicleDefinition(this.careerVehicleId)
+    const totalSessionMs = Math.max(0, Math.round(this.raceTime * 1000))
+    const summary: TimeTrialSummary = {
+      circuitId: circuit.id,
+      circuitName: circuit.name,
+      layoutName: circuit.layoutName,
+      layoutShared: circuitsShareLayout(),
+      vehicleId: this.careerVehicleId,
+      vehicleName: def?.name ?? this.careerVehicleId.toUpperCase(),
+      vehicleTier: def?.tier ?? '',
+      vehicleDiscipline: def?.discipline ?? '',
+      totalLapsPlanned: tt.totalLaps,
+      completedLaps: laps.length,
+      validLaps: validLaps.length,
+      totalSessionMs,
+      bestLapMs,
+      averageLapMs,
+      previousBestMs,
+      newBestMs,
+      improved,
+      improvementMs,
+      sectorBestMs: record ? ([...record.sectorBestMs] as [number | null, number | null, number | null]) : [null, null, null],
+      sectorCumMs: record ? ([...record.bestSectorCumMs] as [number, number, number]) : null,
+      laps,
+      ghostSaved: this.ttGhostSaved,
+      endedEarly,
+      endedAt: Date.now(),
+    }
+    this.lastTimeTrialSummary = summary
+    try {
+      this.ttResultsOverlay?.dispose()
+      this.ttResultsOverlay = mountTimeTrialResults(document.body, summary, {
+        onRetry: () => this.navigateTimeTrial('retry'),
+        onChangeVehicle: () => this.navigateTimeTrial('vehicle'),
+        onChangeCircuit: () => this.navigateTimeTrial('circuit'),
+        onMenu: () => this.navigateTimeTrial('menu'),
+      })
+    } catch (err) {
+      console.error('Time Trial results failed to open', err)
+    }
+  }
+
+  /** Reload with the right URL for a results-screen action. */
+  private navigateTimeTrial(kind: 'retry' | 'vehicle' | 'circuit' | 'menu'): void {
+    const tt = this.timeTrial
+    const url = new URL(window.location.href)
+    url.searchParams.delete('play')
+    url.searchParams.delete('career')
+    url.searchParams.delete('tt')
+    url.searchParams.delete('timetrial')
+    url.searchParams.delete('tttab')
+    url.searchParams.delete('env')
+    if (kind === 'retry' && tt) {
+      storePendingTimeTrialLaunch(tt)
+      url.searchParams.set('tt', '1')
+    } else if (kind === 'vehicle') {
+      url.searchParams.set('timetrial', '1')
+      url.searchParams.set('tttab', 'vehicle')
+    } else if (kind === 'circuit') {
+      url.searchParams.set('timetrial', '1')
+      url.searchParams.set('tttab', 'circuit')
+    }
+    this.ttResultsOverlay?.dispose()
+    window.location.href = url.toString()
+  }
+
+  /** Snapshot of the live session, used by tests and diagnostics. */
+  get timeTrialDebug(): Record<string, unknown> | null {
+    const timing = this.ttTiming
+    const tt = this.timeTrial
+    if (!timing || !tt) return null
+    const nowMs = Math.round(this.raceTime * 1000)
+    return {
+      circuitId: tt.circuitId,
+      vehicleId: tt.vehicleId,
+      totalLaps: tt.totalLaps,
+      ghostEnabled: tt.ghostEnabled,
+      lap: timing.currentLapNumber,
+      completedLaps: timing.completedCount,
+      sessionMs: nowMs,
+      currentLapMs: timing.currentLapMs(nowMs),
+      bestMs: timing.sessionBestMs,
+      lastMs: timing.lastLapMs,
+      personalBestMs: timing.personalBestMs,
+      deltaMs: timing.liveDeltaMs(nowMs, this.vehicle.trackIndex),
+      sector: timing.currentSector,
+      splits: [...timing.sectorSplits],
+      invalid: timing.invalidReason,
+      ghostVisible: this.ttGhost?.isVisible ?? false,
+      ghostHasLap: this.ttGhostHasLap,
+      laps: timing.results.map((l) => ({ ...l })),
+      resultsOpen: !!document.getElementById('tt-results'),
+      summary: this.lastTimeTrialSummary,
+    }
   }
 }

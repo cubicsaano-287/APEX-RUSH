@@ -38,7 +38,9 @@ export function getTimeTrialSettings(): TimeTrialSettings {
 /** Merge and validate a settings patch, then save it. */
 export function updateTimeTrialSettings(patch: Partial<TimeTrialSettings>): TimeTrialSettings {
   const save = getSave()
-  save.timeTrial.settings = sanitizeTimeTrialSettings({ ...save.timeTrial.settings, ...patch })
+  const current = save.timeTrial.settings
+  // Invalid fields in the patch keep the current valid value instead of a default.
+  save.timeTrial.settings = sanitizeTimeTrialSettings({ ...current, ...patch }, current)
   persistSave()
   return save.timeTrial.settings
 }

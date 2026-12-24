@@ -40,6 +40,7 @@ import {
 } from '../vehicles/definitions'
 import type { WheelStyleId } from '../vehicles/types'
 import { CareerScreen } from '../career/CareerScreen'
+import { TimeTrialScreen, type TimeTrialFocus } from '../timetrial/TimeTrialScreen'
 import type { GameLaunch } from '../career/types'
 
 export type MenuScreen = 'home' | 'play' | 'garage' | 'profile' | 'statistics' | 'leaderboards' | 'settings'
@@ -174,6 +175,7 @@ interface MainMenuCallbacks {
 export class MainMenu {
   readonly showroom: CarShowroom
   readonly careerScreen: CareerScreen
+  readonly timeTrialScreen: TimeTrialScreen
 
   private readonly root: HTMLDivElement
   private readonly audio: AudioManager
@@ -188,6 +190,7 @@ export class MainMenu {
   private busy = false
   private active = true
   private careerOpen = false
+  private timeTrialOpen = false
   private dragPointer: number | null = null
   private lastDragX = 0
   private lastHoverAt = 0
@@ -222,6 +225,13 @@ export class MainMenu {
       cue: (sound) => this.cue(sound),
     })
 
+    this.timeTrialScreen = new TimeTrialScreen(document.body, {
+      startRace: (config) => this.launchDrive({ timeTrial: config }),
+      onClose: () => this.handleTimeTrialClosed(),
+      onOpenGarage: (vehicleId) => this.openGarageFromTimeTrial(vehicleId),
+      cue: (sound) => this.cue(sound),
+    })
+
     this.bindEvents()
     this.refreshAll()
     this.showScreen('home', { focus: false, sound: false })
@@ -231,7 +241,7 @@ export class MainMenu {
   /** Stop menu input and rendering while the drive is on screen. */
   setActive(active: boolean): void {
     this.active = active
-    this.showroom.setActive(active && !this.careerOpen)
+    this.showroom.setActive(active && !this.careerOpen && !this.timeTrialOpen)
     if (!active) {
       this.dragPointer = null
       this.showroom.dragEnd()
@@ -254,6 +264,18 @@ export class MainMenu {
     this.careerScreen.open({ championshipId, eventId })
   }
 
+  /** Open the Time Trial setup overlay. Optionally focus one section. */
+  openTimeTrial(focus?: TimeTrialFocus | null): void {
+    if (!this.active || this.busy) return
+    if (!this.timeTrialOpen) {
+      this.timeTrialOpen = true
+      this.dragPointer = null
+      this.showroom.dragEnd()
+      this.showroom.setActive(false)
+    }
+    this.timeTrialScreen.open({ focus: focus ?? null })
+  }
+
   private handleCareerClosed(): void {
     this.careerOpen = false
     if (this.active) this.showroom.setActive(true)
@@ -266,8 +288,26 @@ export class MainMenu {
     }
   }
 
+  private handleTimeTrialClosed(): void {
+    this.timeTrialOpen = false
+    if (this.active) this.showroom.setActive(true)
+    if (this.screen === 'play') {
+      window.requestAnimationFrame(() => {
+        if (!this.timeTrialOpen && !this.careerOpen && this.screen === 'play') {
+          this.focusTarget('play')?.focus({ preventScroll: true })
+        }
+      })
+    }
+  }
+
   private openGarageFromCareer(vehicleId?: string): void {
     this.careerScreen.close()
+    this.showScreen('garage')
+    if (vehicleId) this.previewGarageVehicle(vehicleId, true)
+  }
+
+  private openGarageFromTimeTrial(vehicleId?: string): void {
+    this.timeTrialScreen.close()
     this.showScreen('garage')
     if (vehicleId) this.previewGarageVehicle(vehicleId, true)
   }
@@ -399,14 +439,14 @@ export class MainMenu {
                 <span class="mm-mode-desc">Open lapping on the live circuit. Green lights, rivals, traffic, nitro and changing weather. No lap limit.</span>
                 <span class="mm-mode-state">DRIVE NOW <span class="mm-arrow" aria-hidden="true">→</span></span>
               </button>
-              <button type="button" class="mm-mode is-locked" id="play-timetrial" aria-disabled="true">
-                <span class="mm-mode-top"><span class="mm-mode-num">03</span><span class="mm-lock">LOCKED</span></span>
+              <button type="button" class="mm-mode mm-mode-open" id="play-timetrial">
+                <span class="mm-mode-top"><span class="mm-mode-num">03</span><span class="mm-badge">PLAYABLE NOW</span></span>
                 <span class="mm-mode-name">TIME TRIAL</span>
-                <span class="mm-mode-desc">Solo attack against the clock with sector splits and ghost laps.</span>
-                <span class="mm-mode-state">COMING SOON</span>
+                <span class="mm-mode-desc">Solo attack against the clock. Five venues, sector splits, personal-best records and a ghost of your best lap.</span>
+                <span class="mm-mode-state">SET A TIME <span class="mm-arrow" aria-hidden="true">→</span></span>
               </button>
             </div>
-            <p class="mm-footnote">Career Mode and Endless Drive are playable in this build. Time Trial is in development.</p>
+            <p class="mm-footnote">All three modes are playable. Time Trial is open from the start and saves records separately from Career.</p>
           </div>
         </section>
 
@@ -758,7 +798,7 @@ export class MainMenu {
   }
 
   private onClick = (e: MouseEvent): void => {
-    if (!this.active || this.busy || this.careerOpen) return
+    if (!this.active || this.busy || this.careerOpen || this.timeTrialOpen) return
     const target = e.target instanceof Element ? e.target : null
     if (!target) return
 
@@ -893,8 +933,7 @@ export class MainMenu {
       return
     }
     if (target.closest('#play-timetrial')) {
-      this.cue('back')
-      this.toast('TIME TRIAL IS LOCKED — COMING SOON')
+      this.openTimeTrial()
       return
     }
 
@@ -927,7 +966,7 @@ export class MainMenu {
   }
 
   private onPointerOver = (e: PointerEvent): void => {
-    if (!this.active || this.busy || this.careerOpen) return
+    if (!this.active || this.busy || this.careerOpen || this.timeTrialOpen) return
     const target = e.target instanceof Element ? e.target : null
     const button = target?.closest<HTMLElement>('button')
     if (!button || button.matches(':disabled')) return
@@ -940,7 +979,7 @@ export class MainMenu {
   }
 
   private onFocusIn = (e: FocusEvent): void => {
-    if (!this.active || this.busy || this.careerOpen) return
+    if (!this.active || this.busy || this.careerOpen || this.timeTrialOpen) return
     const target = e.target instanceof Element ? e.target : null
     if (!target || !target.matches('button')) return
     // Only play focus cues for keyboard focus to avoid double sounds on click.
@@ -1027,7 +1066,7 @@ export class MainMenu {
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
-    if (!this.active || this.busy || this.careerOpen) return
+    if (!this.active || this.busy || this.careerOpen || this.timeTrialOpen) return
     const target = e.target instanceof HTMLElement ? e.target : null
     const isText = target?.tagName === 'INPUT' && (target as HTMLInputElement).type === 'text'
     const isRange = target?.tagName === 'INPUT' && (target as HTMLInputElement).type === 'range'
@@ -1592,8 +1631,9 @@ export class MainMenu {
     this.cue('confirm')
     this.loadingBackHandler = null
     const race = launch?.race
+    const tt = launch?.timeTrial
 
-    const env = getEnvironment(race ? race.envId : resolveInitialEnvironmentId())
+    const env = getEnvironment(tt ? tt.envId : race ? race.envId : resolveInitialEnvironmentId())
     const title = this.q<HTMLElement>('#mm-loading-title')
     const sub = this.q<HTMLElement>('#mm-loading-sub')
     const fill = this.q<HTMLElement>('#mm-loading-fill')
@@ -1604,14 +1644,17 @@ export class MainMenu {
     this.loading.setAttribute('aria-hidden', 'false')
     back.hidden = true
     title.textContent = 'LOADING CIRCUIT'
-    sub.textContent = race
-      ? `CAREER · ${race.championshipShort} · ROUND ${race.round} · ${race.eventTitle.toUpperCase()}`
-      : `ENDLESS DRIVE · ${env.name}`
+    sub.textContent = tt
+      ? `TIME TRIAL · ${env.name} · ${tt.totalLaps > 0 ? `${tt.totalLaps} LAPS` : 'PRACTICE'}`
+      : race
+        ? `CAREER · ${race.championshipShort} · ROUND ${race.round} · ${race.eventTitle.toUpperCase()}`
+        : `ENDLESS DRIVE · ${env.name}`
     fill.style.width = '0%'
     this.root.classList.add('mm-launching')
     this.showroom.setActive(false)
-    // Hide the career overlay while the loading screen and race are on top.
-    if (race) this.careerScreen.suspend()
+    // Hide the mode overlay while the loading screen and race are on top.
+    if (tt) this.timeTrialScreen.suspend()
+    else if (race) this.careerScreen.suspend()
 
     try {
       await wait(240)
@@ -1626,10 +1669,12 @@ export class MainMenu {
       await this.callbacks.startGame(launch)
       this.active = false
       fill.style.width = '100%'
-      title.textContent = race ? 'GREEN FLAG' : 'GREEN FLAG'
-      sub.textContent = race
-        ? `${race.championshipShort} · ${race.totalLaps} LAPS · ${race.eventTitle.toUpperCase()}`
-        : `ENDLESS DRIVE · ${env.name}`
+      title.textContent = 'GREEN FLAG'
+      sub.textContent = tt
+        ? `TIME TRIAL · ${env.name} · ${tt.totalLaps > 0 ? `${tt.totalLaps} LAPS` : 'PRACTICE'}`
+        : race
+          ? `${race.championshipShort} · ${race.totalLaps} LAPS · ${race.eventTitle.toUpperCase()}`
+          : `ENDLESS DRIVE · ${env.name}`
       await wait(420)
 
       this.loading.classList.add('is-done')
@@ -1653,8 +1698,10 @@ export class MainMenu {
         this.loadingBackHandler = null
         if (race && this.careerOpen) {
           this.careerScreen.resume()
+        } else if (tt && this.timeTrialOpen) {
+          this.timeTrialScreen.resume()
         } else {
-          this.showroom.setActive(this.active && !this.careerOpen)
+          this.showroom.setActive(this.active && !this.careerOpen && !this.timeTrialOpen)
           this.focusTarget(this.screen)?.focus({ preventScroll: true })
         }
       }
@@ -1679,7 +1726,7 @@ export class MainMenu {
 
   /** Start dragging the garage turntable when empty space is pressed. */
   private onGaragePointerDown = (e: PointerEvent): void => {
-    if (!this.active || this.busy || this.careerOpen || this.screen !== 'garage') return
+    if (!this.active || this.busy || this.careerOpen || this.timeTrialOpen || this.screen !== 'garage') return
     if (e.button !== 0 && e.pointerType === 'mouse') return
     const target = e.target instanceof Element ? e.target : null
     if (!target || target.closest('button, input, select, a, .mm-panel, .mm-back')) return

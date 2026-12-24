@@ -9,6 +9,9 @@ interface PanelCallbacks {
   onExit?: () => void
   /** Label for the exit button. Defaults to EXIT TO MENU. */
   exitLabel?: string
+  /** Optional extra action, e.g. ending a Time Trial session early. */
+  onFinish?: () => void
+  finishLabel?: string
 }
 
 /**
@@ -23,6 +26,7 @@ export class AudioPanel {
   private readonly audioButton: HTMLButtonElement
   private readonly resumeButton: HTMLButtonElement
   private readonly exitButton: HTMLButtonElement
+  private readonly finishButton: HTMLButtonElement | null = null
   private readonly panel: HTMLDivElement
   private readonly muteButton: HTMLButtonElement
   private readonly defaultsButton: HTMLButtonElement
@@ -44,6 +48,7 @@ export class AudioPanel {
       <div class="pause-actions">
         <button type="button" class="menu-btn primary" id="pause-resume">RESUME</button>
         <button type="button" class="menu-btn" id="pause-audio" aria-expanded="false" aria-controls="audio-panel">AUDIO SETTINGS</button>
+        ${callbacks.onFinish ? `<button type="button" class="menu-btn accent" id="pause-finish">${callbacks.finishLabel ?? 'END SESSION'}</button>` : ''}
         <button type="button" class="menu-btn" id="pause-exit">${callbacks.exitLabel ?? 'EXIT TO MENU'}</button>
       </div>
       <div id="audio-panel" role="group" aria-label="Audio settings" hidden>
@@ -83,6 +88,7 @@ export class AudioPanel {
     const q = <T extends Element>(sel: string): T => menu.querySelector(sel) as T
     this.resumeButton = q<HTMLButtonElement>('#pause-resume')
     this.exitButton = q<HTMLButtonElement>('#pause-exit')
+    this.finishButton = callbacks.onFinish ? q<HTMLButtonElement>('#pause-finish') : null
     this.audioButton = q<HTMLButtonElement>('#pause-audio')
     this.panel = q<HTMLDivElement>('#audio-panel')
     this.muteButton = q<HTMLButtonElement>('#audio-mute')
@@ -116,6 +122,7 @@ export class AudioPanel {
     const menuButtons = [
       this.resumeButton,
       this.exitButton,
+      ...(this.finishButton ? [this.finishButton] : []),
       this.audioButton,
       this.muteButton,
       this.defaultsButton,
@@ -137,6 +144,12 @@ export class AudioPanel {
       this.cue('back')
       this.close()
       this.callbacks.onExit?.()
+    })
+
+    this.finishButton?.addEventListener('click', () => {
+      this.cue('confirm')
+      this.close()
+      this.callbacks.onFinish?.()
     })
 
     this.audioButton.addEventListener('click', () => {

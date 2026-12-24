@@ -1,10 +1,13 @@
 import './style.css'
 import './menu.css'
 import './career.css'
+import './timetrial.css'
 import { AudioManager } from './game/audio/AudioManager'
 import { getSave } from './game/menu/save'
 import { MainMenu } from './game/menu/MainMenu'
 import type { GameLaunch } from './game/career/types'
+import { clearPendingTimeTrialLaunch, readPendingTimeTrialLaunch } from './game/timetrial/records'
+import type { TimeTrialFocus } from './game/timetrial/TimeTrialScreen'
 
 const container = document.getElementById('app')
 if (!container) throw new Error('Missing #app container')
@@ -20,6 +23,9 @@ function getAudio(): AudioManager {
 const params = new URLSearchParams(window.location.search)
 const directPlay = params.get('play') === '1'
 const audioDemo = params.get('audioDemo') === '1'
+const directTimeTrial = params.get('tt') === '1'
+const ttTab = params.get('tttab')
+const ttFocus: TimeTrialFocus | null = ttTab === 'vehicle' || ttTab === 'circuit' || ttTab === 'settings' ? ttTab : null
 
 function showFatal(): void {
   const fatal = document.createElement('div')
@@ -44,8 +50,9 @@ async function launchGame(launch?: GameLaunch): Promise<void> {
     canvas.tabIndex = 0
     container!.appendChild(canvas)
   }
-  const g = getSave().settings.graphics
+      const g = getSave().settings.graphics
   const race = launch?.race
+  const timeTrial = launch?.timeTrial
   try {
     const { Game } = await import('./game/Game')
     const game = new Game(container!, canvas, undefined, {
@@ -56,6 +63,7 @@ async function launchGame(launch?: GameLaunch): Promise<void> {
         quality: g.fx,
       },
       career: race,
+      timeTrial,
     })
     game.start()
     Object.defineProperty(window, '__apex', { value: game, configurable: true })
@@ -82,13 +90,24 @@ if (audioDemo) {
     console.error(err)
     showFatal()
   })
+} else if (directTimeTrial && readPendingTimeTrialLaunch()) {
+  // Retry from the Time Trial results screen reloads with the same setup.
+  const pending = readPendingTimeTrialLaunch()
+  clearPendingTimeTrialLaunch()
+  launchGame(pending ? { timeTrial: pending } : undefined).catch((err) => {
+    console.error(err)
+    showFatal()
+  })
 } else {
   try {
     const menu = new MainMenu(container, getAudio(), { startGame: launchGame })
     Object.defineProperty(window, '__menu', { value: menu, configurable: true })
     Object.defineProperty(window, '__career', { value: menu.careerScreen, configurable: true })
+    Object.defineProperty(window, '__timetrial', { value: menu.timeTrialScreen, configurable: true })
     // Returning from a career race reloads with ?career=1 and reopens Career Mode.
     if (params.get('career') === '1') menu.openCareer()
+    // Return links from Time Trial reload with ?timetrial=1 and reopen the setup screen.
+    else if (params.get('timetrial') === '1' || directTimeTrial) menu.openTimeTrial(ttFocus)
   } catch (err) {
     console.error(err)
     showFatal()
