@@ -95,6 +95,7 @@ export class Hud {
   private lastSpeed = -1
   private lastGear = ''
   private lastLap = -1
+  private totalLaps: number | null = null
   private lastPosition = -1
   private lastFieldSize = -1
   private lastLapTime = ''
@@ -294,6 +295,12 @@ export class Hud {
     bg.stroke()
   }
 
+  /** Career races show "lap/total" in the lap panel. Pass null to clear. */
+  setTotalLaps(total: number | null): void {
+    this.totalLaps = total !== null && total > 0 ? Math.round(total) : null
+    this.lastLap = -1
+  }
+
   setCountdown(text: string | null): void {
     if (text === this.countdownText) return
     this.countdownText = text
@@ -365,7 +372,9 @@ export class Hud {
 
     if (s.lap !== this.lastLap) {
       this.lastLap = s.lap
-      this.lapNumEl.textContent = String(s.lap)
+      this.lapNumEl.textContent = this.totalLaps
+        ? `${Math.min(s.lap, this.totalLaps)}/${this.totalLaps}`
+        : String(s.lap)
     }
     if (s.position !== this.lastPosition || s.fieldSize !== this.lastFieldSize) {
       this.lastPosition = s.position

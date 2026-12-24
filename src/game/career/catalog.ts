@@ -1,0 +1,911 @@
+import type { EnvironmentId } from '../environments'
+import type { TimeMode, WeatherMode } from '../weather/types'
+import type { VehicleDiscipline, VehicleTier } from '../vehicles/types'
+import type {
+  CareerAIDifficulty,
+  CareerChampionship,
+  CareerObjective,
+  CareerRound,
+  CareerTier,
+  CareerTierInfo,
+} from './types'
+
+/** Championship points for finishing positions 1..10. */
+export const CHAMPIONSHIP_POINTS: readonly number[] = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1]
+
+export function pointsForPosition(position: number): number {
+  if (!Number.isFinite(position)) return 0
+  const i = Math.round(position) - 1
+  return i >= 0 && i < CHAMPIONSHIP_POINTS.length ? CHAMPIONSHIP_POINTS[i] : 0
+}
+
+/** Career tiers in progression order. */
+export const CAREER_TIER_ORDER: readonly CareerTier[] = ['D', 'C', 'B', 'A', 'S']
+
+export const CAREER_TIERS: Record<CareerTier, CareerTierInfo> = {
+  D: {
+    tier: 'D',
+    name: 'LOCAL RACING',
+    tagline: 'Where every driver starts',
+    description:
+      'Club-level sprint racing on home soil. Learn the circuits, win your first silverware and build a reputation.',
+    accent: '#8fb7a4',
+  },
+  C: {
+    tier: 'C',
+    name: 'REGIONAL RACING',
+    tagline: 'Bigger stages, sharper rivals',
+    description:
+      'Regional championships with longer races, faster opposition and a paddock that knows your name.',
+    accent: '#52d6ff',
+  },
+  B: {
+    tier: 'B',
+    name: 'NATIONAL RACING',
+    tagline: 'Three disciplines. One national stage',
+    description:
+      'Choose your path: GT racing, Open Wheel or Endurance. Each discipline has its own title, rivals and machine requirements.',
+    accent: '#ffb257',
+  },
+  A: {
+    tier: 'A',
+    name: 'EUROPEAN RACING',
+    tagline: 'Continental speed and prestige',
+    description:
+      'Europe’s fastest championships. Wet races, night races and elite rivals demand a complete driver and a serious car.',
+    accent: '#c08cff',
+  },
+  S: {
+    tier: 'S',
+    name: 'WORLD CHAMPIONSHIP',
+    tagline: 'The summit of APEX RUSH',
+    description:
+      'World titles across GT, Open Wheel and Endurance. The fastest rivals, the biggest rewards and your place in the history books.',
+    accent: '#ffd36a',
+  },
+}
+
+export const TIER_NAMES: Record<CareerTier, string> = {
+  D: 'LOCAL RACING',
+  C: 'REGIONAL RACING',
+  B: 'NATIONAL RACING',
+  A: 'EUROPEAN RACING',
+  S: 'WORLD CHAMPIONSHIP',
+}
+
+/** Credits and XP tables by tier. Index 0 = 1st place. */
+export interface CareerTierRewards {
+  /** Credits for starting and finishing the race. */
+  raceCredits: number
+  /** Extra credits by finishing position (1st..5th). */
+  positionCredits: readonly number[]
+  raceXp: number
+  /** Extra XP by finishing position (1st..5th). */
+  positionXp: readonly number[]
+  /** Championship bonus credits by final championship position (1st..5th). */
+  championshipCredits: readonly number[]
+  championshipXp: readonly number[]
+}
+
+export const CAREER_REWARDS: Record<CareerTier, CareerTierRewards> = {
+  D: {
+    raceCredits: 650,
+    positionCredits: [350, 250, 180, 120, 80],
+    raceXp: 110,
+    positionXp: [70, 50, 38, 26, 18],
+    championshipCredits: [1800, 1300, 950, 700, 500],
+    championshipXp: [320, 240, 180, 130, 90],
+  },
+  C: {
+    raceCredits: 1050,
+    positionCredits: [550, 400, 280, 190, 130],
+    raceXp: 160,
+    positionXp: [95, 70, 52, 36, 24],
+    championshipCredits: [3200, 2300, 1700, 1250, 900],
+    championshipXp: [450, 340, 250, 180, 125],
+  },
+  B: {
+    raceCredits: 1600,
+    positionCredits: [850, 600, 430, 300, 200],
+    raceXp: 230,
+    positionXp: [130, 95, 70, 50, 32],
+    championshipCredits: [5200, 3800, 2800, 2000, 1400],
+    championshipXp: [650, 490, 360, 260, 180],
+  },
+  A: {
+    raceCredits: 2400,
+    positionCredits: [1250, 900, 640, 440, 300],
+    raceXp: 320,
+    positionXp: [180, 130, 95, 68, 44],
+    championshipCredits: [7500, 5600, 4200, 3000, 2100],
+    championshipXp: [900, 680, 500, 360, 250],
+  },
+  S: {
+    raceCredits: 3500,
+    positionCredits: [1800, 1300, 950, 650, 430],
+    raceXp: 440,
+    positionXp: [240, 180, 130, 90, 60],
+    championshipCredits: [11000, 8200, 6200, 4500, 3200],
+    championshipXp: [1250, 940, 700, 500, 350],
+  },
+}
+
+/** Replays pay a reduced exhibition reward and never pay the championship bonus twice. */
+export const REPLAY_REWARD_MULTIPLIER = 0.3
+
+/** Fictional driver names for the four existing AI profiles. */
+export const RIVAL_PROFILES: ReadonlyArray<{
+  id: 'balanced' | 'aggressive' | 'defensive' | 'skilled'
+  name: string
+  short: string
+  color: string
+}> = [
+  { id: 'balanced', name: 'MILA VOSS', short: 'VOSS', color: '#5aa9ff' },
+  { id: 'aggressive', name: 'DANTE ROURKE', short: 'ROURKE', color: '#ff5a45' },
+  { id: 'defensive', name: 'ELIAS BRANDT', short: 'BRANDT', color: '#dfe6ec' },
+  { id: 'skilled', name: 'AKIRA NAKAMURA', short: 'NAKAMURA', color: '#b57cff' },
+]
+
+export const RIVAL_NAME: Record<string, string> = Object.fromEntries(RIVAL_PROFILES.map((r) => [r.id, r.name]))
+
+// --------------------------------------------------------------- AI profiles
+
+// Calibrated with the headless lap benchmark (stock cars): D rivals lap ~48-53s
+// against a ~44s Kestrel lap; each tier closes the gap and tightens consistency.
+const BASE_AI: Record<CareerTier, CareerAIDifficulty> = {
+  D: { label: 'ROOKIE', pace: 1.03, grip: 1.02, brake: 1.0, aggression: 0.62, defend: 0.5, nitro: 0.4, consistency: 0.6 },
+  C: { label: 'REGIONAL', pace: 1.21, grip: 1.19, brake: 1.1, aggression: 0.78, defend: 0.68, nitro: 0.6, consistency: 0.72 },
+  B: { label: 'NATIONAL', pace: 1.22, grip: 1.2, brake: 1.12, aggression: 0.88, defend: 0.82, nitro: 0.8, consistency: 0.82 },
+  A: { label: 'EUROPEAN', pace: 1.26, grip: 1.24, brake: 1.16, aggression: 0.95, defend: 0.92, nitro: 0.92, consistency: 0.89 },
+  S: { label: 'WORLD', pace: 1.31, grip: 1.27, brake: 1.2, aggression: 1, defend: 1, nitro: 1, consistency: 0.95 },
+}
+
+/** Discipline tweaks on top of the tier base. Intended cars are calibrated per discipline. */
+const VARIANT_TWEAK: Record<CareerTier, Record<'OPEN WHEEL' | 'ENDURANCE', { pace: number; grip: number }>> = {
+  D: { 'OPEN WHEEL': { pace: 1, grip: 1 }, ENDURANCE: { pace: 1, grip: 1 } },
+  C: { 'OPEN WHEEL': { pace: 1, grip: 1 }, ENDURANCE: { pace: 1, grip: 1 } },
+  B: { 'OPEN WHEEL': { pace: 1.03, grip: 1.03 }, ENDURANCE: { pace: 0.96, grip: 0.97 } },
+  A: { 'OPEN WHEEL': { pace: 1.02, grip: 1.02 }, ENDURANCE: { pace: 0.93, grip: 0.94 } },
+  S: { 'OPEN WHEEL': { pace: 1.04, grip: 1.04 }, ENDURANCE: { pace: 0.95, grip: 0.96 } },
+}
+
+const aiFor = (
+  tier: CareerTier,
+  variant?: 'GT' | 'OPEN WHEEL' | 'ENDURANCE',
+): CareerAIDifficulty => {
+  const base = BASE_AI[tier]
+  if (variant === 'ENDURANCE') {
+    // Endurance rivals are steadier and less reckless; their pace suits the
+    // Endurance car class, which has more weight and less raw cornering grip.
+    const tweak = VARIANT_TWEAK[tier].ENDURANCE
+    return {
+      ...base,
+      label: `${base.label} ENDURANCE`,
+      pace: +(base.pace * tweak.pace).toFixed(3),
+      grip: +(base.grip * tweak.grip).toFixed(3),
+      aggression: +(base.aggression * 0.82).toFixed(2),
+      defend: +(base.defend * 0.9).toFixed(2),
+      consistency: +Math.min(0.98, base.consistency + 0.05).toFixed(2),
+    }
+  }
+  if (variant === 'OPEN WHEEL') {
+    // Open-wheel rivals lean on precision and nitro use. Their pace matches the
+    // lighter Open Wheel cars so stock Apex/Vortex entries have a fair fight.
+    const tweak = VARIANT_TWEAK[tier]['OPEN WHEEL']
+    return {
+      ...base,
+      label: `${base.label} OPEN WHEEL`,
+      pace: +(base.pace * tweak.pace).toFixed(3),
+      grip: +(base.grip * tweak.grip).toFixed(3),
+      aggression: +(base.aggression * 0.9).toFixed(2),
+      defend: +(base.defend * 0.92).toFixed(2),
+      consistency: +Math.min(0.98, base.consistency + 0.03).toFixed(2),
+    }
+  }
+  return { ...base, label: variant ? `${base.label} ${variant}` : base.label }
+}
+
+// ------------------------------------------------------------------ helpers
+
+/** Lap target used for lap-time objectives (tuned against real Kestrel laps). */
+export const LAP_TARGET_MS: Record<CareerTier, number> = {
+  D: 45000,
+  C: 43500,
+  B: 42000,
+  A: 40500,
+  S: 40000,
+}
+
+/** Objective bonus values by tier. */
+const OBJ_REWARD: Record<CareerTier, { credits: number; xp: number }> = {
+  D: { credits: 220, xp: 55 },
+  C: { credits: 360, xp: 85 },
+  B: { credits: 520, xp: 115 },
+  A: { credits: 760, xp: 155 },
+  S: { credits: 1000, xp: 205 },
+}
+
+export function formatLapMs(ms: number): string {
+  const total = Math.max(0, Math.round(ms))
+  const m = Math.floor(total / 60000)
+  const s = Math.floor((total % 60000) / 1000)
+  const mil = total % 1000
+  return `${m}:${String(s).padStart(2, '0')}.${String(mil).padStart(3, '0')}`
+}
+
+const objectives = (
+  tier: CareerTier,
+  list: Array<
+    | { kind: 'podium'; maxPosition?: number }
+    | { kind: 'lap'; targetMs?: number }
+    | { kind: 'clean' }
+    | { kind: 'rival'; rivalId: string }
+    | { kind: 'class'; discipline?: VehicleDiscipline; vehicleTier?: VehicleTier }
+  >,
+): CareerObjective[] =>
+  list.map((o) => {
+    const reward = OBJ_REWARD[tier]
+    if (o.kind === 'podium') {
+      const maxPosition = o.maxPosition ?? 3
+      return {
+        id: 'podium',
+        type: 'position',
+        maxPosition,
+        label: maxPosition === 1 ? 'Win the race' : `Finish in the top ${maxPosition}`,
+        detail: maxPosition === 1 ? 'Take the chequered flag first.' : `Finish ${maxPosition}${maxPosition === 3 ? 'rd' : 'th'} or higher.`,
+        ...reward,
+      }
+    }
+    if (o.kind === 'lap') {
+      const targetMs = o.targetMs ?? LAP_TARGET_MS[tier]
+      return {
+        id: 'lap-target',
+        type: 'lapTime',
+        targetMs,
+        label: `Set a lap under ${formatLapMs(targetMs)}`,
+        detail: 'Any clean flying lap during this race counts.',
+        ...reward,
+      }
+    }
+    if (o.kind === 'clean') {
+      return {
+        id: 'clean-race',
+        type: 'cleanRace',
+        label: 'Complete the race without a collision',
+        detail: 'No contact with barriers or other cars.',
+        ...reward,
+      }
+    }
+    if (o.kind === 'rival') {
+      const name = RIVAL_NAME[o.rivalId] ?? o.rivalId
+      const profile = RIVAL_PROFILES.find((r) => r.id === o.rivalId)
+      return {
+        id: 'beat-rival',
+        type: 'beatRival',
+        rivalId: o.rivalId,
+        label: `Beat ${name}`,
+        detail: `Finish ahead of ${name}${profile ? ` (${profile.short})` : ''}.`,
+        ...reward,
+      }
+    }
+    if (o.discipline) {
+      return {
+        id: 'vehicle-class',
+        type: 'vehicleClass',
+        discipline: o.discipline,
+        label: `Complete the race in a ${o.discipline} car`,
+        detail: 'Optional: any eligible car can enter, but the bonus needs this class.',
+        ...reward,
+      }
+    }
+    const tierName = o.vehicleTier ?? 'C'
+    return {
+      id: 'vehicle-class',
+      type: 'vehicleClass',
+      tier: tierName,
+      label: `Complete the race in a Tier ${tierName} car`,
+      detail: 'Optional: any eligible car can enter, but the bonus needs this tier.',
+      ...reward,
+    }
+  })
+
+interface RoundSpec {
+  id: string
+  name: string
+  envId: EnvironmentId
+  timeMode: TimeMode
+  weatherMode: WeatherMode
+  laps: number
+  objectives: CareerObjective[]
+}
+
+interface ChampionshipSpec {
+  id: string
+  tier: CareerTier
+  discipline: VehicleDiscipline | null
+  title: string
+  short: string
+  tagline: string
+  description: string
+  minVehicleTier: VehicleTier
+  aiVariant?: 'GT' | 'OPEN WHEEL' | 'ENDURANCE'
+  rounds: RoundSpec[]
+}
+
+const SPECS: ChampionshipSpec[] = [
+  // ---------------------------------------------------------- D LOCAL RACING
+  {
+    id: 'd-coastal-rookie',
+    tier: 'D',
+    discipline: null,
+    title: 'COASTAL ROOKIE CUP',
+    short: 'COASTAL ROOKIE CUP',
+    tagline: 'Your first championship',
+    description:
+      'Two sprint rounds on the Coastal Highway. Clean driving and a calm head matter more than raw pace here.',
+    minVehicleTier: 'D',
+    rounds: [
+      {
+        id: 'd-coastal-r1',
+        name: 'Round 1 · Season Opener',
+        envId: 'coastal',
+        timeMode: 'day',
+        weatherMode: 'clear',
+        laps: 2,
+        objectives: objectives('D', [{ kind: 'podium' }, { kind: 'lap' }]),
+      },
+      {
+        id: 'd-coastal-r2',
+        name: 'Round 2 · Sunset Showdown',
+        envId: 'coastal',
+        timeMode: 'sunset',
+        weatherMode: 'clear',
+        laps: 2,
+        objectives: objectives('D', [{ kind: 'rival', rivalId: 'balanced' }, { kind: 'clean' }]),
+      },
+    ],
+  },
+  {
+    id: 'd-neon-club',
+    tier: 'D',
+    discipline: null,
+    title: 'NEON CITY CLUB SERIES',
+    short: 'NEON CITY CLUB',
+    tagline: 'Lights, night and close racing',
+    description:
+      'Two night races under the Neon City skyline. The club series rewards tidy lines and confident braking.',
+    minVehicleTier: 'D',
+    rounds: [
+      {
+        id: 'd-neon-r1',
+        name: 'Round 1 · Night Qualifier',
+        envId: 'neon',
+        timeMode: 'night',
+        weatherMode: 'clear',
+        laps: 2,
+        objectives: objectives('D', [{ kind: 'podium' }, { kind: 'clean' }]),
+      },
+      {
+        id: 'd-neon-r2',
+        name: 'Round 2 · Neon Finale',
+        envId: 'neon',
+        timeMode: 'night',
+        weatherMode: 'clear',
+        laps: 2,
+        objectives: objectives('D', [{ kind: 'lap' }, { kind: 'rival', rivalId: 'defensive' }]),
+      },
+    ],
+  },
+  // ------------------------------------------------------- C REGIONAL RACING
+  {
+    id: 'c-regional-circuit',
+    tier: 'C',
+    discipline: null,
+    title: 'REGIONAL CIRCUIT SERIES',
+    short: 'REGIONAL CIRCUIT',
+    tagline: 'Three venues, one regional crown',
+    description:
+      'Three rounds across Mountain Pass, Neon City and the Coastal Highway. A Tier C car is required.',
+    minVehicleTier: 'C',
+    rounds: [
+      {
+        id: 'c-circuit-r1',
+        name: 'Round 1 · Alpine Sprint',
+        envId: 'mountain',
+        timeMode: 'day',
+        weatherMode: 'clear',
+        laps: 2,
+        objectives: objectives('C', [{ kind: 'podium' }, { kind: 'lap' }]),
+      },
+      {
+        id: 'c-circuit-r2',
+        name: 'Round 2 · City Lights',
+        envId: 'neon',
+        timeMode: 'night',
+        weatherMode: 'clear',
+        laps: 2,
+        objectives: objectives('C', [{ kind: 'rival', rivalId: 'aggressive' }, { kind: 'clean' }]),
+      },
+      {
+        id: 'c-circuit-r3',
+        name: 'Round 3 · Coastal Final',
+        envId: 'coastal',
+        timeMode: 'day',
+        weatherMode: 'clear',
+        laps: 3,
+        objectives: objectives('C', [{ kind: 'podium' }, { kind: 'class', vehicleTier: 'C' }]),
+      },
+    ],
+  },
+  {
+    id: 'c-summer-tour',
+    tier: 'C',
+    discipline: null,
+    title: 'REGIONAL SUMMER TOUR',
+    short: 'SUMMER TOUR',
+    tagline: 'Sun, sand and a wet mountain finale',
+    description:
+      'Three holiday rounds from Tropical Circuit to a rain-soaked Mountain Pass. A Tier C car is required.',
+    minVehicleTier: 'C',
+    rounds: [
+      {
+        id: 'c-tour-r1',
+        name: 'Round 1 · Island Opener',
+        envId: 'tropical',
+        timeMode: 'sunset',
+        weatherMode: 'clear',
+        laps: 2,
+        objectives: objectives('C', [{ kind: 'lap' }, { kind: 'clean' }]),
+      },
+      {
+        id: 'c-tour-r2',
+        name: 'Round 2 · Desert Heat',
+        envId: 'desert',
+        timeMode: 'day',
+        weatherMode: 'clear',
+        laps: 2,
+        objectives: objectives('C', [{ kind: 'podium' }, { kind: 'rival', rivalId: 'balanced' }]),
+      },
+      {
+        id: 'c-tour-r3',
+        name: 'Round 3 · Rain Dance',
+        envId: 'mountain',
+        timeMode: 'day',
+        weatherMode: 'rain',
+        laps: 2,
+        objectives: objectives('C', [{ kind: 'rival', rivalId: 'defensive' }, { kind: 'clean' }]),
+      },
+    ],
+  },
+  // -------------------------------------------------------- B NATIONAL RACING
+  {
+    id: 'b-gt-sprint',
+    tier: 'B',
+    discipline: 'GT',
+    title: 'NATIONAL GT SPRINT',
+    short: 'GT SPRINT',
+    tagline: 'Production-based power, wheel-to-wheel',
+    description:
+      'Three sprint rounds for GT cars. Close racing, late braking and a grid that fights for every metre. Requires a GT car of Tier C or higher.',
+    minVehicleTier: 'C',
+    aiVariant: 'GT',
+    rounds: [
+      {
+        id: 'b-gt-r1',
+        name: 'Round 1 · Coastal Sprint',
+        envId: 'coastal',
+        timeMode: 'day',
+        weatherMode: 'clear',
+        laps: 3,
+        objectives: objectives('B', [{ kind: 'podium' }, { kind: 'clean' }]),
+      },
+      {
+        id: 'b-gt-r2',
+        name: 'Round 2 · Neon Sprint',
+        envId: 'neon',
+        timeMode: 'night',
+        weatherMode: 'clear',
+        laps: 3,
+        objectives: objectives('B', [{ kind: 'lap' }, { kind: 'rival', rivalId: 'aggressive' }]),
+      },
+      {
+        id: 'b-gt-r3',
+        name: 'Round 3 · Alpine Sprint',
+        envId: 'mountain',
+        timeMode: 'sunset',
+        weatherMode: 'clear',
+        laps: 3,
+        objectives: objectives('B', [{ kind: 'class', discipline: 'GT' }, { kind: 'clean' }]),
+      },
+    ],
+  },
+  {
+    id: 'b-open-wheel',
+    tier: 'B',
+    discipline: 'OPEN WHEEL',
+    title: 'NATIONAL OPEN WHEEL SERIES',
+    short: 'OPEN WHEEL',
+    tagline: 'Precision at speed',
+    description:
+      'Three grand prix rounds for open-wheel cars. High cornering speeds and a razor-sharp line reward precision. Requires an Open Wheel car of Tier C or higher.',
+    minVehicleTier: 'C',
+    aiVariant: 'OPEN WHEEL',
+    rounds: [
+      {
+        id: 'b-ow-r1',
+        name: 'Round 1 · Alpine Grand Prix',
+        envId: 'mountain',
+        timeMode: 'day',
+        weatherMode: 'clear',
+        laps: 3,
+        objectives: objectives('B', [{ kind: 'podium' }, { kind: 'lap' }]),
+      },
+      {
+        id: 'b-ow-r2',
+        name: 'Round 2 · Coastal Grand Prix',
+        envId: 'coastal',
+        timeMode: 'day',
+        weatherMode: 'clear',
+        laps: 3,
+        objectives: objectives('B', [{ kind: 'clean' }, { kind: 'rival', rivalId: 'skilled' }]),
+      },
+      {
+        id: 'b-ow-r3',
+        name: 'Round 3 · Neon Grand Prix',
+        envId: 'neon',
+        timeMode: 'night',
+        weatherMode: 'clear',
+        laps: 3,
+        objectives: objectives('B', [{ kind: 'class', discipline: 'OPEN WHEEL' }, { kind: 'clean' }]),
+      },
+    ],
+  },
+  {
+    id: 'b-endurance',
+    tier: 'B',
+    discipline: 'ENDURANCE',
+    title: 'NATIONAL ENDURANCE 300',
+    short: 'ENDURANCE 300',
+    tagline: 'Long runs, steady hands',
+    description:
+      'Three four-lap endurance rounds. Tyre management, consistency and a cool head beat one-lap heroics. Requires an Endurance car.',
+    minVehicleTier: 'D',
+    aiVariant: 'ENDURANCE',
+    rounds: [
+      {
+        id: 'b-end-r1',
+        name: 'Round 1 · Island 300',
+        envId: 'tropical',
+        timeMode: 'day',
+        weatherMode: 'clear',
+        laps: 4,
+        objectives: objectives('B', [{ kind: 'clean' }, { kind: 'class', discipline: 'ENDURANCE' }]),
+      },
+      {
+        id: 'b-end-r2',
+        name: 'Round 2 · Desert 300',
+        envId: 'desert',
+        timeMode: 'sunset',
+        weatherMode: 'clear',
+        laps: 4,
+        objectives: objectives('B', [{ kind: 'lap' }, { kind: 'rival', rivalId: 'defensive' }]),
+      },
+      {
+        id: 'b-end-r3',
+        name: 'Round 3 · Coast 300',
+        envId: 'coastal',
+        timeMode: 'sunset',
+        weatherMode: 'clear',
+        laps: 4,
+        objectives: objectives('B', [{ kind: 'podium' }, { kind: 'clean' }]),
+      },
+    ],
+  },
+  // ------------------------------------------------------ A EUROPEAN RACING
+  {
+    id: 'a-gt-europe',
+    tier: 'A',
+    discipline: 'GT',
+    title: 'EUROPEAN GT MASTERS',
+    short: 'GT MASTERS',
+    tagline: 'Elite GT racing across Europe',
+    description:
+      'Three rounds for Tier B or higher GT cars, including a wet Coastal round and a night race in Neon City.',
+    minVehicleTier: 'B',
+    aiVariant: 'GT',
+    rounds: [
+      {
+        id: 'a-gt-r1',
+        name: 'Round 1 · Alpine Masters',
+        envId: 'mountain',
+        timeMode: 'sunset',
+        weatherMode: 'clear',
+        laps: 3,
+        objectives: objectives('A', [{ kind: 'podium' }, { kind: 'lap' }]),
+      },
+      {
+        id: 'a-gt-r2',
+        name: 'Round 2 · Coastal Masters',
+        envId: 'coastal',
+        timeMode: 'day',
+        weatherMode: 'rain',
+        laps: 3,
+        objectives: objectives('A', [{ kind: 'clean' }, { kind: 'rival', rivalId: 'aggressive' }]),
+      },
+      {
+        id: 'a-gt-r3',
+        name: 'Round 3 · Neon Masters',
+        envId: 'neon',
+        timeMode: 'night',
+        weatherMode: 'clear',
+        laps: 3,
+        objectives: objectives('A', [{ kind: 'class', discipline: 'GT' }, { kind: 'clean' }]),
+      },
+    ],
+  },
+  {
+    id: 'a-open-wheel',
+    tier: 'A',
+    discipline: 'OPEN WHEEL',
+    title: 'EUROPEAN OPEN WHEEL CUP',
+    short: 'OPEN WHEEL CUP',
+    tagline: 'Downforce, precision and nerve',
+    description:
+      'Three fast open-wheel rounds for Tier A or higher machinery. Every braking point and every exit matters.',
+    minVehicleTier: 'A',
+    aiVariant: 'OPEN WHEEL',
+    rounds: [
+      {
+        id: 'a-ow-r1',
+        name: 'Round 1 · Coastal Cup',
+        envId: 'coastal',
+        timeMode: 'day',
+        weatherMode: 'clear',
+        laps: 3,
+        objectives: objectives('A', [{ kind: 'podium' }, { kind: 'clean' }]),
+      },
+      {
+        id: 'a-ow-r2',
+        name: 'Round 2 · Alpine Cup',
+        envId: 'mountain',
+        timeMode: 'day',
+        weatherMode: 'clear',
+        laps: 3,
+        objectives: objectives('A', [{ kind: 'lap' }, { kind: 'rival', rivalId: 'skilled' }]),
+      },
+      {
+        id: 'a-ow-r3',
+        name: 'Round 3 · Tropical Cup',
+        envId: 'tropical',
+        timeMode: 'sunset',
+        weatherMode: 'clear',
+        laps: 3,
+        objectives: objectives('A', [{ kind: 'class', discipline: 'OPEN WHEEL' }, { kind: 'clean' }]),
+      },
+    ],
+  },
+  {
+    id: 'a-endurance',
+    tier: 'A',
+    discipline: 'ENDURANCE',
+    title: 'EUROPEAN ENDURANCE CLASSIC',
+    short: 'ENDURANCE CLASSIC',
+    tagline: 'Four laps of pure concentration',
+    description:
+      'Three long-form rounds for Endurance cars of Tier C or higher, from a sunset island start to a night in the desert.',
+    minVehicleTier: 'C',
+    aiVariant: 'ENDURANCE',
+    rounds: [
+      {
+        id: 'a-end-r1',
+        name: 'Round 1 · Island Classic',
+        envId: 'tropical',
+        timeMode: 'sunset',
+        weatherMode: 'clear',
+        laps: 4,
+        objectives: objectives('A', [{ kind: 'clean' }, { kind: 'class', discipline: 'ENDURANCE' }]),
+      },
+      {
+        id: 'a-end-r2',
+        name: 'Round 2 · Desert Classic',
+        envId: 'desert',
+        timeMode: 'night',
+        weatherMode: 'clear',
+        laps: 4,
+        objectives: objectives('A', [{ kind: 'lap' }, { kind: 'rival', rivalId: 'defensive' }]),
+      },
+      {
+        id: 'a-end-r3',
+        name: 'Round 3 · Alpine Classic',
+        envId: 'mountain',
+        timeMode: 'day',
+        weatherMode: 'clear',
+        laps: 4,
+        objectives: objectives('A', [{ kind: 'podium' }, { kind: 'clean' }]),
+      },
+    ],
+  },
+  // -------------------------------------------------- S WORLD CHAMPIONSHIP
+  {
+    id: 's-gt-world',
+    tier: 'S',
+    discipline: 'GT',
+    title: 'APEX GT WORLD CHAMPIONSHIP',
+    short: 'GT WORLD',
+    tagline: 'The GT crown of APEX RUSH',
+    description:
+      'Four-lap world championship rounds for GT cars of Tier A or higher, with a night rain race in Neon City. Win it to unlock the Sovereign S.',
+    minVehicleTier: 'A',
+    aiVariant: 'GT',
+    rounds: [
+      {
+        id: 's-gt-r1',
+        name: 'Round 1 · World Opener',
+        envId: 'coastal',
+        timeMode: 'day',
+        weatherMode: 'clear',
+        laps: 4,
+        objectives: objectives('S', [{ kind: 'podium' }, { kind: 'lap' }]),
+      },
+      {
+        id: 's-gt-r2',
+        name: 'Round 2 · Neon World',
+        envId: 'neon',
+        timeMode: 'night',
+        weatherMode: 'rain',
+        laps: 4,
+        objectives: objectives('S', [{ kind: 'clean' }, { kind: 'rival', rivalId: 'aggressive' }]),
+      },
+      {
+        id: 's-gt-r3',
+        name: 'Round 3 · World Finale',
+        envId: 'mountain',
+        timeMode: 'sunset',
+        weatherMode: 'clear',
+        laps: 4,
+        objectives: objectives('S', [{ kind: 'class', discipline: 'GT' }, { kind: 'clean' }]),
+      },
+    ],
+  },
+  {
+    id: 's-open-wheel',
+    tier: 'S',
+    discipline: 'OPEN WHEEL',
+    title: 'WORLD OPEN WHEEL GRAND PRIX',
+    short: 'WORLD OPEN WHEEL',
+    tagline: 'The fastest titles in APEX RUSH',
+    description:
+      'Three world grand prix rounds for Open Wheel cars of Tier A or higher. Win the title to unlock the APEX GP.',
+    minVehicleTier: 'A',
+    aiVariant: 'OPEN WHEEL',
+    rounds: [
+      {
+        id: 's-ow-r1',
+        name: 'Round 1 · Alpine World Prix',
+        envId: 'mountain',
+        timeMode: 'day',
+        weatherMode: 'clear',
+        laps: 4,
+        objectives: objectives('S', [{ kind: 'podium' }, { kind: 'clean' }]),
+      },
+      {
+        id: 's-ow-r2',
+        name: 'Round 2 · Coastal World Prix',
+        envId: 'coastal',
+        timeMode: 'sunset',
+        weatherMode: 'clear',
+        laps: 4,
+        objectives: objectives('S', [{ kind: 'lap' }, { kind: 'rival', rivalId: 'skilled' }]),
+      },
+      {
+        id: 's-ow-r3',
+        name: 'Round 3 · Tropical World Prix',
+        envId: 'tropical',
+        timeMode: 'day',
+        weatherMode: 'clear',
+        laps: 4,
+        objectives: objectives('S', [{ kind: 'class', discipline: 'OPEN WHEEL' }, { kind: 'clean' }]),
+      },
+    ],
+  },
+  {
+    id: 's-endurance',
+    tier: 'S',
+    discipline: 'ENDURANCE',
+    title: '24-HOUR ENDURANCE WORLD FINAL',
+    short: '24H WORLD FINAL',
+    tagline: 'The ultimate test of stamina',
+    description:
+      'A compact four-lap world final for Endurance cars of Tier B or higher, run from tropical night to the neon city. Win it to unlock the Sovereign 24.',
+    minVehicleTier: 'B',
+    aiVariant: 'ENDURANCE',
+    rounds: [
+      {
+        id: 's-end-r1',
+        name: 'Round 1 · Night 24 Qualifier',
+        envId: 'tropical',
+        timeMode: 'night',
+        weatherMode: 'clear',
+        laps: 4,
+        objectives: objectives('S', [{ kind: 'clean' }, { kind: 'class', discipline: 'ENDURANCE' }]),
+      },
+      {
+        id: 's-end-r2',
+        name: 'Round 2 · Sunset 24 Qualifier',
+        envId: 'desert',
+        timeMode: 'sunset',
+        weatherMode: 'clear',
+        laps: 4,
+        objectives: objectives('S', [{ kind: 'lap' }, { kind: 'rival', rivalId: 'defensive' }]),
+      },
+      {
+        id: 's-end-r3',
+        name: 'Round 3 · World 24 Final',
+        envId: 'neon',
+        timeMode: 'night',
+        weatherMode: 'clear',
+        laps: 4,
+        objectives: objectives('S', [{ kind: 'podium' }, { kind: 'class', discipline: 'ENDURANCE' }]),
+      },
+    ],
+  },
+]
+
+// Attach ids/tier to rounds and build typed championship objects.
+export const CAREER_CHAMPIONSHIPS: readonly CareerChampionship[] = SPECS.map((spec) => {
+  const rounds: CareerRound[] = spec.rounds.map((r, i) => ({
+    ...r,
+    championshipId: spec.id,
+    round: i + 1,
+  }))
+  return {
+    id: spec.id,
+    tier: spec.tier,
+    discipline: spec.discipline,
+    title: spec.title,
+    short: spec.short,
+    tagline: spec.tagline,
+    description: spec.description,
+    minVehicleTier: spec.minVehicleTier,
+    ai: aiFor(spec.tier, spec.aiVariant),
+    rounds,
+  }
+})
+
+const champById = new Map(CAREER_CHAMPIONSHIPS.map((c) => [c.id, c]))
+const eventById = new Map<string, { event: CareerRound; championship: CareerChampionship }>()
+for (const c of CAREER_CHAMPIONSHIPS) {
+  for (const r of c.rounds) eventById.set(r.id, { event: r, championship: c })
+}
+
+export function getChampionship(id: string | null | undefined): CareerChampionship | undefined {
+  return id ? champById.get(id) : undefined
+}
+
+export function getEvent(id: string | null | undefined): CareerRound | undefined {
+  return id ? eventById.get(id)?.event : undefined
+}
+
+export function getChampionshipForEvent(id: string | null | undefined): CareerChampionship | undefined {
+  return id ? eventById.get(id)?.championship : undefined
+}
+
+export function championshipsForTier(tier: CareerTier): CareerChampionship[] {
+  return CAREER_CHAMPIONSHIPS.filter((c) => c.tier === tier)
+}
+
+export const DEFAULT_CHAMPIONSHIP_ID = CAREER_CHAMPIONSHIPS[0].id
+export const DEFAULT_EVENT_ID = CAREER_CHAMPIONSHIPS[0].rounds[0].id
+
+export function tierIndex(tier: CareerTier): number {
+  return CAREER_TIER_ORDER.indexOf(tier)
+}
+
+export function disciplineName(discipline: VehicleDiscipline | null): string {
+  return discipline ?? 'ALL CLASSES'
+}
+
+/** Total championship distance in laps, for display. */
+export function championshipLaps(championship: CareerChampionship): number {
+  return championship.rounds.reduce((sum, r) => sum + r.laps, 0)
+}

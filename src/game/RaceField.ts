@@ -1,7 +1,8 @@
 import * as THREE from 'three'
 import type RAPIER from '@dimforge/rapier3d'
 import { CAR } from './config'
-import { AI_PROFILES, AI_TUNING } from './aiConfig'
+import { AI_PROFILES, AI_TUNING, type AIProfile } from './aiConfig'
+import type { CareerCompetitorResult } from './career/saveData'
 import { AIDriver, type RivalSnapshot } from './AIDriver'
 import { RaceLine } from './RaceLine'
 import { NitroEffects } from './NitroEffects'
@@ -36,6 +37,14 @@ export interface RacerState {
   targetSpeed: number
   lateralError: number
   gapAhead: number
+}
+
+/** Optional race rules. Without them, RaceField runs the original Endless Drive field. */
+export interface RaceFieldOptions {
+  /** When > 0, AI finish when they complete this many laps and lap times stop at the flag. */
+  totalLaps?: number
+  /** Replacement AI profiles (Career Mode difficulty). Defaults to AI_PROFILES. */
+  profiles?: readonly AIProfile[]
 }
 
 interface ProgressState {
@@ -74,6 +83,9 @@ export class RaceField {
   private readonly positions = new Map<string, number>()
   private readonly snapshots: RivalSnapshot[] = []
   private readonly effects: NitroEffects[] = []
+  private readonly raceLaps: number
+  private readonly aiFinishTime: Array<number | null> = []
+  private playerFinishTime: number | null = null
 
   constructor(
     physics: RAPIER.World,
@@ -82,15 +94,18 @@ export class RaceField {
     data: TrackData,
     raceLine: RaceLine,
     playerVehicle: Vehicle,
+    options: RaceFieldOptions = {},
   ) {
     this.data = data
     this.raceLine = raceLine
     this.playerVehicle = playerVehicle
-    this.fieldSize = AI_PROFILES.length + 1
+    this.raceLaps = Math.max(0, Math.floor(options.totalLaps ?? 0))
+    const profiles = options.profiles ?? AI_PROFILES
+    this.fieldSize = profiles.length + 1
     this.carHandles.add(playerVehicle.body.handle)
 
     const n = data.count
-    AI_PROFILES.forEach((profile, k) => {
+    profiles.forEach((profile, k) => {
       const index =
         ((n - AI_TUNING.gridFirstIndexBack - k * AI_TUNING.gridSampleGap) % n + n) % n
       const side = k % 2 === 0 ? 1 : -1
@@ -112,6 +127,7 @@ export class RaceField {
       this.aiLapStart.push(0)
       this.aiLastLap.push(null)
       this.aiBestLap.push(null)
+      this.aiFinishTime.push(null)
     })
 
     this.updateStandings()
@@ -216,7 +232,8 @@ export class RaceField {
         if (racing) {
           if (delta > 0) {
             // The first line crossing from the grid starts lap 1; later crossings complete a lap.
-            if (state.crossings >= 0) {
+            const finished = this.raceLaps > 0 && state.crossings >= this.raceLaps
+            if (state.crossings >= 0 && !finished) {
               const t = Math.max(0, Math.round((raceTime - this.aiLapStart[i]) * 1000))
               if (t > 500) {
                 this.aiLastLap[i] = t
@@ -225,6 +242,10 @@ export class RaceField {
               }
             }
             state.crossings += 1
+            // Career race: record the exact flag time when the last lap is complete.
+            if (this.raceLaps > 0 && state.crossings === this.raceLaps && this.aiFinishTime[i] === null) {
+              this.aiFinishTime[i] = raceTime
+            }
           } else if (delta < 0) {
             state.crossings -= 1
           }
@@ -233,6 +254,56 @@ export class RaceField {
     }
 
     this.updateStandings()
+  }
+
+  /** Career race: mark the moment the player crossed the finish line. */
+  markPlayerFinished(raceTime: number): void {
+    if (this.playerFinishTime === null) this.playerFinishTime = raceTime
+  }
+
+  /**
+   * Career classification at the moment the player finishes. AI cars that
+   * have not yet crossed the line get an estimated finish time from their
+   * current progress and speed. Sorted by current race position.
+   */
+  getRaceResults(raceTimeSec: number, playerBestLapMs: number | null): CareerCompetitorResult[] {
+    const target = this.raceLaps > 0 ? this.raceLaps * this.data.totalLength : this.data.totalLength
+    const states = this.getRacerStates()
+    const provisional = states.map((state) => {
+      const aiIndex = this.drivers.findIndex((d) => d.profile.id === state.id)
+      const player = state.isPlayer
+      const exactFinish = player ? this.playerFinishTime : aiIndex >= 0 ? this.aiFinishTime[aiIndex] : null
+      let finishSec: number
+      if (exactFinish !== null) {
+        finishSec = exactFinish
+      } else {
+        const remaining = Math.max(0, target - state.progress)
+        const speed = Math.max(12, state.forwardSpeed)
+        finishSec = raceTimeSec + remaining / speed
+      }
+      const bestLapMs = player ? (playerBestLapMs ?? state.bestLapMs) : state.bestLapMs
+      return {
+        id: state.id,
+        name: state.name,
+        isPlayer: player,
+        position: state.position,
+        bestLapMs,
+        finishTimeMs: Math.round(finishSec * 1000),
+        exact: exactFinish !== null,
+        lapsCompleted: this.raceLaps > 0 ? Math.min(this.raceLaps, state.completedLaps) : state.completedLaps,
+      }
+    })
+    const winnerMs = Math.min(...provisional.map((c) => c.finishTimeMs))
+    return provisional.map((c) => ({
+      id: c.id,
+      name: c.name,
+      isPlayer: c.isPlayer,
+      position: c.position,
+      bestLapMs: c.bestLapMs,
+      finishTimeMs: c.exact ? c.finishTimeMs : null,
+      gapMs: Math.max(0, c.finishTimeMs - winnerMs),
+      lapsCompleted: c.lapsCompleted,
+    }))
   }
 
   private updateStandings(): void {

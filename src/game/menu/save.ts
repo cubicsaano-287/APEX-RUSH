@@ -10,6 +10,7 @@ import {
 } from '../vehicles/definitions'
 import { UPGRADE_CATEGORY_IDS, clampUpgradeLevel } from '../vehicles/upgrades'
 import type { UpgradeCategoryId, WheelStyleId } from '../vehicles/types'
+import { createDefaultCareerData, sanitizeCareerData, type CareerSaveData } from '../career/saveData'
 
 const STORAGE_KEY = 'apex-rush.save.v1'
 export const XP_PER_LEVEL = 1000
@@ -83,6 +84,8 @@ export interface SaveData {
   }
   bestLaps: Partial<Record<EnvironmentId, number>>
   history: LapRecord[]
+  /** Career progress, added in place without losing existing save data. */
+  career: CareerSaveData
 }
 
 export interface LapReward {
@@ -128,6 +131,7 @@ function defaultSave(): SaveData {
     },
     bestLaps: {},
     history: [],
+    career: createDefaultCareerData(),
   }
 }
 
@@ -219,6 +223,7 @@ function sanitize(raw: unknown): SaveData {
     },
     bestLaps,
     history,
+    career: sanitizeCareerData(d.career),
   }
 }
 
@@ -362,6 +367,7 @@ export function recordLap(
   envId: EnvironmentId,
   timeMs: number,
   info: { clean: boolean; topMph: number; lengthM: number; barrierHit: boolean },
+  award = true,
 ): LapReward {
   const save = getSave()
   const lapMs = Math.max(1, Math.round(timeMs))
@@ -379,8 +385,10 @@ export function recordLap(
   s.driveTimeMs += lapMs
 
   const levelBefore = levelInfo(save.profile.xp).level
-  const xpGain = 100 + (info.clean ? 25 : 0) + (newBest ? 50 : 0)
-  const creditsGain = 150 + (info.clean ? 50 : 0) + (newBest ? 100 : 0)
+  // Career races pay through career rewards, so their laps update records and
+  // statistics only (award = false). Endless Drive keeps the original payout.
+  const xpGain = award ? 100 + (info.clean ? 25 : 0) + (newBest ? 50 : 0) : 0
+  const creditsGain = award ? 150 + (info.clean ? 50 : 0) + (newBest ? 100 : 0) : 0
   save.profile.xp += xpGain
   save.profile.credits += creditsGain
   const levelAfter = levelInfo(save.profile.xp).level

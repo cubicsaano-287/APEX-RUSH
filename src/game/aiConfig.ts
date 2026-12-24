@@ -30,6 +30,8 @@ export interface AIProfile {
   aggression: number
   /** How readily the driver uses nitro on clear straights (0..1). */
   nitroSkill: number
+  /** Optional career-only steadiness (0..1). Undefined keeps the original endless-drive pace. */
+  consistency?: number
 }
 
 export const AI_PROFILES: readonly AIProfile[] = [

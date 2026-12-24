@@ -39,6 +39,8 @@ import {
   requireVehicleDefinition,
 } from '../vehicles/definitions'
 import type { WheelStyleId } from '../vehicles/types'
+import { CareerScreen } from '../career/CareerScreen'
+import type { GameLaunch } from '../career/types'
 
 export type MenuScreen = 'home' | 'play' | 'garage' | 'profile' | 'statistics' | 'leaderboards' | 'settings'
 type SettingsTab = 'graphics' | 'audio' | 'controls' | 'camera' | 'driving'
@@ -161,7 +163,7 @@ function keyRows(preset: ControlPreset): Array<[string, string]> {
 
 interface MainMenuCallbacks {
   /** Build and start the game. May load the game module on demand. */
-  startGame: () => void | Promise<void>
+  startGame: (launch?: GameLaunch) => void | Promise<void>
 }
 
 /**
@@ -171,6 +173,7 @@ interface MainMenuCallbacks {
  */
 export class MainMenu {
   readonly showroom: CarShowroom
+  readonly careerScreen: CareerScreen
 
   private readonly root: HTMLDivElement
   private readonly audio: AudioManager
@@ -184,6 +187,7 @@ export class MainMenu {
   private garageViewId = ''
   private busy = false
   private active = true
+  private careerOpen = false
   private dragPointer: number | null = null
   private lastDragX = 0
   private lastHoverAt = 0
@@ -211,6 +215,13 @@ export class MainMenu {
     if (!loading) throw new Error('Missing loading overlay')
     this.loading = loading
 
+    this.careerScreen = new CareerScreen(document.body, {
+      startRace: (launch) => this.launchDrive(launch),
+      onClose: () => this.handleCareerClosed(),
+      onOpenGarage: (vehicleId) => this.openGarageFromCareer(vehicleId),
+      cue: (sound) => this.cue(sound),
+    })
+
     this.bindEvents()
     this.refreshAll()
     this.showScreen('home', { focus: false, sound: false })
@@ -220,7 +231,7 @@ export class MainMenu {
   /** Stop menu input and rendering while the drive is on screen. */
   setActive(active: boolean): void {
     this.active = active
-    this.showroom.setActive(active)
+    this.showroom.setActive(active && !this.careerOpen)
     if (!active) {
       this.dragPointer = null
       this.showroom.dragEnd()
@@ -229,6 +240,36 @@ export class MainMenu {
 
   get currentScreen(): MenuScreen {
     return this.screen
+  }
+
+  /** Open the Career Mode overlay. Optionally focus a championship and round. */
+  openCareer(championshipId?: string, eventId?: string): void {
+    if (!this.active || this.busy) return
+    if (!this.careerOpen) {
+      this.careerOpen = true
+      this.dragPointer = null
+      this.showroom.dragEnd()
+      this.showroom.setActive(false)
+    }
+    this.careerScreen.open({ championshipId, eventId })
+  }
+
+  private handleCareerClosed(): void {
+    this.careerOpen = false
+    if (this.active) this.showroom.setActive(true)
+    if (this.screen === 'play') {
+      window.requestAnimationFrame(() => {
+        if (!this.careerOpen && this.screen === 'play') {
+          this.focusTarget('play')?.focus({ preventScroll: true })
+        }
+      })
+    }
+  }
+
+  private openGarageFromCareer(vehicleId?: string): void {
+    this.careerScreen.close()
+    this.showScreen('garage')
+    if (vehicleId) this.previewGarageVehicle(vehicleId, true)
   }
 
   // --------------------------------------------------------------- markup
@@ -346,11 +387,11 @@ export class MainMenu {
               </div>
             </div>
             <div class="mm-play-grid">
-              <button type="button" class="mm-mode is-locked" id="play-career" aria-disabled="true">
-                <span class="mm-mode-top"><span class="mm-mode-num">01</span><span class="mm-lock">LOCKED</span></span>
+              <button type="button" class="mm-mode mm-mode-open" id="play-career">
+                <span class="mm-mode-top"><span class="mm-mode-num">01</span><span class="mm-badge">PLAYABLE NOW</span></span>
                 <span class="mm-mode-name">CAREER</span>
-                <span class="mm-mode-desc">Season events, championships and rival crews across the APEX RUSH world.</span>
-                <span class="mm-mode-state">COMING SOON</span>
+                <span class="mm-mode-desc">Five tiers, championships and rival crews. Earn XP and credits, unlock new cars and climb from Local Racing to the World Championship.</span>
+                <span class="mm-mode-state">START CAREER <span class="mm-arrow" aria-hidden="true">→</span></span>
               </button>
               <button type="button" class="mm-mode mm-mode-open" id="play-endless">
                 <span class="mm-mode-top"><span class="mm-mode-num">02</span><span class="mm-badge">PLAYABLE NOW</span></span>
@@ -365,7 +406,7 @@ export class MainMenu {
                 <span class="mm-mode-state">COMING SOON</span>
               </button>
             </div>
-            <p class="mm-footnote">More modes are in development. Only Endless Drive is playable in this build.</p>
+            <p class="mm-footnote">Career Mode and Endless Drive are playable in this build. Time Trial is in development.</p>
           </div>
         </section>
 
@@ -503,7 +544,7 @@ export class MainMenu {
             </div>
             <div class="mm-panel mm-note-panel">
               <span class="mm-label">LICENSE</span>
-              <p>Prototype driver. Complete laps in Endless Drive to earn XP and credits. Clean laps and new personal bests pay more.</p>
+              <p>Prototype driver. Complete Career Mode races and Endless Drive laps to earn XP and credits. Career pays championship bonuses and objective rewards; clean Endless laps and new personal bests pay more.</p>
             </div>
           </div>
         </section>
@@ -717,7 +758,7 @@ export class MainMenu {
   }
 
   private onClick = (e: MouseEvent): void => {
-    if (!this.active || this.busy) return
+    if (!this.active || this.busy || this.careerOpen) return
     const target = e.target instanceof Element ? e.target : null
     if (!target) return
 
@@ -844,12 +885,11 @@ export class MainMenu {
     }
 
     if (target.closest('#play-endless')) {
-      void this.startEndless()
+      void this.launchDrive()
       return
     }
     if (target.closest('#play-career')) {
-      this.cue('back')
-      this.toast('CAREER IS LOCKED — COMING SOON')
+      this.openCareer()
       return
     }
     if (target.closest('#play-timetrial')) {
@@ -887,7 +927,7 @@ export class MainMenu {
   }
 
   private onPointerOver = (e: PointerEvent): void => {
-    if (!this.active || this.busy) return
+    if (!this.active || this.busy || this.careerOpen) return
     const target = e.target instanceof Element ? e.target : null
     const button = target?.closest<HTMLElement>('button')
     if (!button || button.matches(':disabled')) return
@@ -900,7 +940,7 @@ export class MainMenu {
   }
 
   private onFocusIn = (e: FocusEvent): void => {
-    if (!this.active || this.busy) return
+    if (!this.active || this.busy || this.careerOpen) return
     const target = e.target instanceof Element ? e.target : null
     if (!target || !target.matches('button')) return
     // Only play focus cues for keyboard focus to avoid double sounds on click.
@@ -947,7 +987,7 @@ export class MainMenu {
     const section = this.activeSection()
     if (!section) return null
     if (screen === 'home') return section.querySelector<HTMLElement>('[data-nav="play"]')
-    if (screen === 'play') return section.querySelector<HTMLElement>('#play-endless')
+    if (screen === 'play') return section.querySelector<HTMLElement>('#play-career')
     if (screen === 'garage') return section.querySelector<HTMLElement>('.mm-back')
     if (screen === 'settings') return section.querySelector<HTMLElement>(`.mm-tab[data-tab="${this.tab}"]`)
     return section.querySelector<HTMLElement>('.mm-back')
@@ -987,7 +1027,7 @@ export class MainMenu {
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
-    if (!this.active || this.busy) return
+    if (!this.active || this.busy || this.careerOpen) return
     const target = e.target instanceof HTMLElement ? e.target : null
     const isText = target?.tagName === 'INPUT' && (target as HTMLInputElement).type === 'text'
     const isRange = target?.tagName === 'INPUT' && (target as HTMLInputElement).type === 'range'
@@ -1541,14 +1581,19 @@ export class MainMenu {
   }
 
   // ---------------------------------------------------------------- flow
-  /** Show the loading transition, start the game and hide the menu. */
-  private async startEndless(): Promise<void> {
+  /**
+   * Show the loading transition, start the game and hide the menu. Without a
+   * launch payload this starts Endless Drive; with launch.race it starts a
+   * Career Mode race.
+   */
+  private async launchDrive(launch?: GameLaunch): Promise<void> {
     if (this.busy) return
     this.busy = true
     this.cue('confirm')
     this.loadingBackHandler = null
+    const race = launch?.race
 
-    const env = getEnvironment(resolveInitialEnvironmentId())
+    const env = getEnvironment(race ? race.envId : resolveInitialEnvironmentId())
     const title = this.q<HTMLElement>('#mm-loading-title')
     const sub = this.q<HTMLElement>('#mm-loading-sub')
     const fill = this.q<HTMLElement>('#mm-loading-fill')
@@ -1559,10 +1604,14 @@ export class MainMenu {
     this.loading.setAttribute('aria-hidden', 'false')
     back.hidden = true
     title.textContent = 'LOADING CIRCUIT'
-    sub.textContent = `ENDLESS DRIVE · ${env.name}`
+    sub.textContent = race
+      ? `CAREER · ${race.championshipShort} · ROUND ${race.round} · ${race.eventTitle.toUpperCase()}`
+      : `ENDLESS DRIVE · ${env.name}`
     fill.style.width = '0%'
     this.root.classList.add('mm-launching')
     this.showroom.setActive(false)
+    // Hide the career overlay while the loading screen and race are on top.
+    if (race) this.careerScreen.suspend()
 
     try {
       await wait(240)
@@ -1574,10 +1623,13 @@ export class MainMenu {
       fill.style.width = '88%'
       await wait(80)
 
-      await this.callbacks.startGame()
+      await this.callbacks.startGame(launch)
       this.active = false
       fill.style.width = '100%'
-      title.textContent = 'GREEN FLAG'
+      title.textContent = race ? 'GREEN FLAG' : 'GREEN FLAG'
+      sub.textContent = race
+        ? `${race.championshipShort} · ${race.totalLaps} LAPS · ${race.eventTitle.toUpperCase()}`
+        : `ENDLESS DRIVE · ${env.name}`
       await wait(420)
 
       this.loading.classList.add('is-done')
@@ -1599,8 +1651,12 @@ export class MainMenu {
         this.loading.setAttribute('aria-hidden', 'true')
         this.busy = false
         this.loadingBackHandler = null
-        this.showroom.setActive(true)
-        this.focusTarget(this.screen)?.focus({ preventScroll: true })
+        if (race && this.careerOpen) {
+          this.careerScreen.resume()
+        } else {
+          this.showroom.setActive(this.active && !this.careerOpen)
+          this.focusTarget(this.screen)?.focus({ preventScroll: true })
+        }
       }
       back.focus()
     }
@@ -1623,7 +1679,7 @@ export class MainMenu {
 
   /** Start dragging the garage turntable when empty space is pressed. */
   private onGaragePointerDown = (e: PointerEvent): void => {
-    if (!this.active || this.busy || this.screen !== 'garage') return
+    if (!this.active || this.busy || this.careerOpen || this.screen !== 'garage') return
     if (e.button !== 0 && e.pointerType === 'mouse') return
     const target = e.target instanceof Element ? e.target : null
     if (!target || target.closest('button, input, select, a, .mm-panel, .mm-back')) return

@@ -152,14 +152,14 @@ export const VEHICLE_DEFINITIONS: readonly VehicleDefinition[] = [
     name: 'VORTEX FW',
     tier: 'C',
     discipline: 'OPEN WHEEL',
-    tagline: 'Open-wheel concept',
+    tagline: 'Formula-style junior racer',
     description:
-      'A planned single-seat open-wheel racer. The model and setup are still in development.',
+      'A light open-wheel racer with quick steering, high cornering grip and a high-revving race engine. The entry point to the Open Wheel discipline.',
     number: '27',
     defaultPaint: CRIMSON,
     defaultWheels: 'gold',
     physics: { massKg: 720, engineForceMul: 1.15, topSpeedMul: 1.1, brakeForceMul: 1.12, gripMul: 1.18, steerMul: 1.15, nitroMul: 1.1 },
-    unlock: { price: 0, development: true },
+    unlock: { price: 21000, minLevel: 2 },
   },
   {
     id: 'talon-gt',
@@ -210,12 +210,12 @@ export const VEHICLE_DEFINITIONS: readonly VehicleDefinition[] = [
     discipline: 'OPEN WHEEL',
     tagline: 'Open-wheel prototype',
     description:
-      'A planned A-tier open-wheel prototype. The single-seat model is not built yet.',
+      'A rapid A-tier open-wheel prototype with strong downforce and a high top end. Built for the European and World Open Wheel championships.',
     number: '03',
     defaultPaint: ORANGE,
     defaultWheels: 'gold',
     physics: { massKg: 690, engineForceMul: 1.34, topSpeedMul: 1.24, brakeForceMul: 1.22, gripMul: 1.28, steerMul: 1.2, nitroMul: 1.22 },
-    unlock: { price: 0, development: true },
+    unlock: { price: 58000, minLevel: 4, championship: 'Win a National Open Wheel round' },
   },
   {
     id: 'sovereign-s',
@@ -250,14 +250,14 @@ export const VEHICLE_DEFINITIONS: readonly VehicleDefinition[] = [
     name: 'APEX GP',
     tier: 'S',
     discipline: 'OPEN WHEEL',
-    tagline: 'Grand prix concept',
+    tagline: 'Grand prix flagship',
     description:
-      'A planned S-tier open-wheel grand prix car. The model is still in development.',
+      'The S-tier open-wheel flagship. The lightest car in the garage, with the fastest cornering and the strongest nitro boost.',
     number: '11',
     defaultPaint: ORANGE,
     defaultWheels: 'gold',
     physics: { massKg: 640, engineForceMul: 1.48, topSpeedMul: 1.32, brakeForceMul: 1.28, gripMul: 1.34, steerMul: 1.26, nitroMul: 1.35 },
-    unlock: { price: 0, development: true },
+    unlock: { price: 125000, minLevel: 6, championship: 'Win the APEX Open Wheel Championship' },
   },
 ]
 

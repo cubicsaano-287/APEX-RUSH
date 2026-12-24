@@ -30,14 +30,26 @@ import {
   STEER_SCALE,
 } from './menu/save'
 import { getEffectiveVehicleTuning, getSelectedVehicle, getVehicleLook } from './vehicles/garage'
+import { buildCareerAIProfiles } from './career/ai'
+import {
+  recordCareerRound,
+  type CareerRaceOutcome,
+  type CareerRoundSummary,
+} from './career/store'
+import { mountCareerResultsOverlay } from './career/ResultsOverlay'
+import type { CareerRaceConfig } from './career/types'
 
 const SECTORS = 12
 const COUNTDOWN_TIME = 3.6
+/** Contact force above which a touch counts as an incident for career objectives. */
+const CAREER_CONTACT_FORCE = 60
 
 /** Options passed by the main menu when a drive starts. */
 export interface GameOptions {
   audio?: AudioManager
   climate?: ClimateOverrides
+  /** When set, the drive is a Career Mode race with a lap limit and results screen. */
+  career?: CareerRaceConfig
 }
 
 /** Top level game loop: physics stepping, lap timing, HUD and rendering. */
@@ -57,6 +69,8 @@ export class Game {
   readonly environment: EnvironmentConfig
   readonly climate: ClimateSystem
   readonly rain: RainSystem
+  readonly career: CareerRaceConfig | null
+  lastCareerSummary: CareerRoundSummary | null = null
   climateFrame: ClimateFrame
   private readonly audioPanel: AudioPanel
   private readonly nitroFx: NitroEffects
@@ -66,7 +80,7 @@ export class Game {
   private running = false
   private lastTime = 0
   private accumulator = 0
-  private state: 'countdown' | 'racing' = 'countdown'
+  private state: 'countdown' | 'racing' | 'finished' = 'countdown'
   private countdown = COUNTDOWN_TIME
   private goTimer = 0
   private raceTime = 0
@@ -78,6 +92,10 @@ export class Game {
   private hintDismissed = false
   /** Lap bookkeeping for the save profile (clean lap, top speed). */
   private lapBarrierHit = false
+  private lapCarHit = false
+  private raceBarrierContacts = 0
+  private raceCarContacts = 0
+  private careerVehicleId = ''
   private maxMphLap = 0
   private readonly wetAssistMul: number
 
@@ -89,9 +107,17 @@ export class Game {
   ) {
     const save = getSave()
     const settings = save.settings
+    this.career = options.career ?? null
     this.wetAssistMul = settings.driving.wetAssist === 'assisted' ? 0.65 : 1
-    this.environment = environment ?? getEnvironment(resolveInitialEnvironmentId())
-    this.climate = new ClimateSystem(this.environment, options.climate)
+    this.environment = environment ?? getEnvironment(this.career ? this.career.envId : resolveInitialEnvironmentId())
+    const climateOverrides: ClimateOverrides | undefined = this.career
+      ? {
+          timeMode: this.career.timeMode,
+          weatherMode: this.career.weatherMode,
+          quality: options.climate?.quality,
+        }
+      : options.climate
+    this.climate = new ClimateSystem(this.environment, climateOverrides)
     this.climateFrame = this.climate.update(0)
     this.world = new World(canvas, this.environment)
     this.rain = new RainSystem(this.world.scene, this.environment)
@@ -104,6 +130,7 @@ export class Game {
     // Garage selection drives physics tuning, paint, wheels and race number.
     const selectedVehicle = getSelectedVehicle()
     const vehicleLook = getVehicleLook(selectedVehicle.id)
+    this.careerVehicleId = selectedVehicle.id
     // Base package tuning plus the upgrades installed on this vehicle.
     const vehicleTuning = getEffectiveVehicleTuning(selectedVehicle.id)
     this.vehicle = new Vehicle(
@@ -127,6 +154,9 @@ export class Game {
       this.data,
       this.raceLine,
       this.vehicle,
+      this.career
+        ? { totalLaps: this.career.totalLaps, profiles: buildCareerAIProfiles(this.career.ai) }
+        : {},
     )
 
     this.nitro = new NitroSystem(vehicleTuning.nitroCapacityMul, vehicleTuning.nitroRegenMul)
@@ -159,6 +189,7 @@ export class Game {
     this.chase.snap(this.vehicle, this.data.yawAt(0))
 
     this.hud = new Hud(container, this.data, this.environment)
+    if (this.career) this.hud.setTotalLaps(this.career.totalLaps)
     this.hud.setCameraName(this.chase.modeName)
     if (settings.controls.preset === 'arrows') {
       const hint = container.querySelector<HTMLElement>('#hud-hint')
@@ -175,9 +206,13 @@ export class Game {
     this.audioPanel = new AudioPanel(this.hud.pauseOverlay, this.audio, {
       onResume: () => this.setPaused(false),
       onExit: () => this.exitToMenu(),
+      exitLabel: this.career ? 'EXIT TO CAREER' : undefined,
     })
-    new ClimatePanel(this.hud.pauseOverlay, this.climate, this.audio)
-    new EnvironmentSwitcher(this.hud.pauseOverlay, this.environment)
+    // Career races use the event's own time and weather, so live panels are hidden.
+    if (!this.career) {
+      new ClimatePanel(this.hud.pauseOverlay, this.climate, this.audio)
+      new EnvironmentSwitcher(this.hud.pauseOverlay, this.environment)
+    }
     this.contacts = new RAPIER.EventQueue(true)
     recordSessionStart()
 
@@ -240,10 +275,15 @@ export class Game {
   private exitToMenu(): void {
     const url = new URL(window.location.href)
     url.searchParams.delete('play')
+    if (this.career) {
+      url.searchParams.delete('env')
+      url.searchParams.set('career', '1')
+    }
     window.location.href = url.toString()
   }
 
   setPaused(paused: boolean): void {
+    if (this.state === 'finished') return
     if (this.paused === paused) return
     this.paused = paused
     this.accumulator = 0
@@ -255,6 +295,7 @@ export class Game {
 
   /** Process pause, camera and reset requests (runs even while paused). */
   private handleGlobalInput(): void {
+    if (this.state === 'finished') return
     if (this.input.consume('pause')) {
       this.setPaused(!this.paused)
       this.audio.playUi(this.paused ? 'back' : 'confirm')
@@ -282,6 +323,14 @@ export class Game {
       this.accumulator = 0
       // Keep the car, camera and HUD in sync for camera and reset actions.
       this.present(0)
+      this.world.render()
+      return
+    }
+
+    if (this.state === 'finished') {
+      this.accumulator = 0
+      // Keep rendering the frozen scene while the results overlay is open.
+      this.present(dt)
       this.world.render()
       return
     }
@@ -339,7 +388,7 @@ export class Game {
       gear: this.vehicle.gearbox.label,
       rpm: this.vehicle.gearbox.rpm,
       racing,
-      paused: this.paused,
+      paused: this.paused || this.state === 'finished',
     })
 
     const lapTimeMs = this.state === 'racing' ? (this.raceTime - this.lapStart) * 1000 : 0
@@ -375,6 +424,9 @@ export class Game {
         this.lap = 1
         this.nextSector = 1
         this.lapBarrierHit = false
+        this.lapCarHit = false
+        this.raceBarrierContacts = 0
+        this.raceCarContacts = 0
         this.maxMphLap = 0
         this.goTimer = 0.95
         this.hud.setCountdown('GO!')
@@ -393,6 +445,7 @@ export class Game {
   }
 
   private fixedStep(dt: number): void {
+    if (this.state === 'finished') return
     const racing = this.state === 'racing'
     if (racing) this.raceTime += dt
     // Nitro needs forward throttle with no brake. Reversing or braking cannot
@@ -447,8 +500,17 @@ export class Game {
     if (maxBarrier > 0) {
       this.lapBarrierHit = true
       this.audio.onBarrierContact(maxBarrier)
+      if (this.career && this.state === 'racing' && maxBarrier > CAREER_CONTACT_FORCE) {
+        this.raceBarrierContacts += 1
+      }
     }
-    if (maxCar > 0) this.audio.onCarContact(maxCar)
+    if (maxCar > 0) {
+      this.audio.onCarContact(maxCar)
+      if (this.career && this.state === 'racing' && maxCar > CAREER_CONTACT_FORCE) {
+        this.raceCarContacts += 1
+        this.lapCarHit = true
+      }
+    }
   }
 
   private updateLapProgress(): void {
@@ -459,20 +521,76 @@ export class Game {
       const t = Math.max(0, Math.round((this.raceTime - this.lapStart) * 1000))
       this.lastMs = t
       if (this.bestMs === null || t < this.bestMs) this.bestMs = t
-      recordLap(this.environment.id, t, {
-        clean: !this.lapBarrierHit,
-        topMph: this.maxMphLap,
-        lengthM: this.data.totalLength,
-        barrierHit: this.lapBarrierHit,
-      })
+      // Career laps update lap records and statistics only; career rewards are
+      // paid once per race in finishCareerRace (no double Endless lap payout).
+      recordLap(
+        this.environment.id,
+        t,
+        {
+          clean: !this.lapBarrierHit && !(this.career && this.lapCarHit),
+          topMph: this.maxMphLap,
+          lengthM: this.data.totalLength,
+          barrierHit: this.lapBarrierHit,
+        },
+        !this.career,
+      )
       this.lapBarrierHit = false
+      this.lapCarHit = false
       this.maxMphLap = 0
       this.lap++
       this.lapStart = this.raceTime
       this.nextSector = 1
+      if (this.career && this.lap > this.career.totalLaps) {
+        this.finishCareerRace()
+        return
+      }
     } else {
       this.nextSector = (this.nextSector + 1) % SECTORS
     }
+  }
+
+  /** Career race flag: freeze the race, save the result and show the results overlay. */
+  private finishCareerRace(): void {
+    if (!this.career || this.state !== 'racing') return
+    const career = this.career
+    this.state = 'finished'
+    this.nitro.cancel()
+    this.hud.setCountdown(null)
+    this.raceField.markPlayerFinished(this.raceTime)
+    const position = this.raceField.playerPosition
+    const totalTimeMs = Math.max(1, Math.round(this.raceTime * 1000))
+    const bestLapMs = this.bestMs ?? totalTimeMs
+    const competitors = this.raceField.getRaceResults(this.raceTime, this.bestMs)
+    const outcome: CareerRaceOutcome = {
+      eventId: career.eventId,
+      vehicleId: this.careerVehicleId,
+      position,
+      totalTimeMs,
+      bestLapMs,
+      clean: this.raceBarrierContacts === 0 && this.raceCarContacts === 0,
+      barrierContacts: this.raceBarrierContacts,
+      carContacts: this.raceCarContacts,
+      competitors,
+    }
+    try {
+      const summary = recordCareerRound(outcome)
+      this.lastCareerSummary = summary
+      mountCareerResultsOverlay(document.body, summary, () => {
+        window.location.href = this.careerReturnUrl()
+      })
+    } catch (err) {
+      // Never leave the player stranded in a finished race: return to career.
+      console.error('Career race result failed to save', err)
+      window.location.href = this.careerReturnUrl()
+    }
+  }
+
+  private careerReturnUrl(): string {
+    const url = new URL(window.location.href)
+    url.searchParams.delete('play')
+    url.searchParams.delete('env')
+    url.searchParams.set('career', '1')
+    return url.toString()
   }
 
   private recover(): void {

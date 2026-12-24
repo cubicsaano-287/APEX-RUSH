@@ -87,7 +87,7 @@ export interface VehicleUnlock {
   price: number
   /** Minimum driver level required before purchase. */
   minLevel?: number
-  /** Championship requirement. Career mode is not available yet. */
+  /** Championship requirement, checked against real Career Mode progress. */
   championship?: string
   /** Planned vehicle whose 3D model and setup are not built yet. */
   development?: boolean

@@ -32,6 +32,7 @@ import type {
   VehicleUpgradeLevels,
   WheelStyleId,
 } from './types'
+import { evaluateCareerRequirement } from '../career/requirements'
 
 export type VehicleFilter = 'all' | 'owned' | 'available' | 'locked'
 
@@ -164,6 +165,7 @@ export function getVehicleStatus(id: string): VehicleStatusInfo {
   const creditMet = credits >= price
   const shortfall = Math.max(0, price - credits)
   const championship = def.unlock.championship
+  const championshipStatus = championship ? evaluateCareerRequirement(save.career, championship) : null
 
   const requirements: RequirementLine[] = []
 
@@ -225,15 +227,15 @@ export function getVehicleStatus(id: string): VehicleStatusInfo {
       met: levelMet,
     })
   }
-  if (championship) {
+  if (championship && championshipStatus) {
     requirements.push({
       label: championship,
-      detail: 'Career championships are coming soon',
-      met: false,
+      detail: championshipStatus.met ? championshipStatus.detail : `Career Mode: ${championshipStatus.detail}`,
+      met: championshipStatus.met,
     })
   }
 
-  if (championship) {
+  if (championship && championshipStatus && !championshipStatus.met) {
     return {
       status: 'locked-championship',
       owned: false,
@@ -247,7 +249,7 @@ export function getVehicleStatus(id: string): VehicleStatusInfo {
       actionLabel: 'LOCKED',
       actionTone: 'locked',
       requirements,
-      message: `LOCKED — CHAMPIONSHIP REQUIREMENT: ${championship.toUpperCase()}`,
+      message: `LOCKED — ${championship.toUpperCase()}: ${championshipStatus.detail.toUpperCase()}`,
     }
   }
   if (!levelMet) {

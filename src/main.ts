@@ -1,15 +1,25 @@
 import './style.css'
 import './menu.css'
+import './career.css'
 import { AudioManager } from './game/audio/AudioManager'
 import { getSave } from './game/menu/save'
 import { MainMenu } from './game/menu/MainMenu'
+import type { GameLaunch } from './game/career/types'
 
 const container = document.getElementById('app')
 if (!container) throw new Error('Missing #app container')
 
-const audio = new AudioManager()
+let audioInstance: AudioManager | null = null
+/** The AudioManager is created on first use, so the audio test bench does not
+ *  create a second AudioContext or attach unused game audio nodes. */
+function getAudio(): AudioManager {
+  if (!audioInstance) audioInstance = new AudioManager()
+  return audioInstance
+}
+
 const params = new URLSearchParams(window.location.search)
 const directPlay = params.get('play') === '1'
+const audioDemo = params.get('audioDemo') === '1'
 
 function showFatal(): void {
   const fatal = document.createElement('div')
@@ -22,9 +32,10 @@ function showFatal(): void {
 /**
  * Build the game canvas, load the game module on demand, start the race and
  * expose the debug handle. The dynamic import keeps Rapier WASM and the racing
- * scene code out of the first menu download.
+ * scene code out of the first menu download. A launch payload with a career
+ * race starts a Career Mode event; otherwise it starts Endless Drive.
  */
-async function launchGame(): Promise<void> {
+async function launchGame(launch?: GameLaunch): Promise<void> {
   let canvas = container!.querySelector<HTMLCanvasElement>('#game-canvas')
   if (canvas) canvas.remove()
   if (!canvas) {
@@ -34,15 +45,17 @@ async function launchGame(): Promise<void> {
     container!.appendChild(canvas)
   }
   const g = getSave().settings.graphics
+  const race = launch?.race
   try {
     const { Game } = await import('./game/Game')
     const game = new Game(container!, canvas, undefined, {
-      audio,
+      audio: getAudio(),
       climate: {
         timeMode: g.startTime,
         weatherMode: g.startWeather,
         quality: g.fx,
       },
+      career: race,
     })
     game.start()
     Object.defineProperty(window, '__apex', { value: game, configurable: true })
@@ -55,7 +68,15 @@ async function launchGame(): Promise<void> {
   }
 }
 
-if (directPlay) {
+if (audioDemo) {
+  // Temporary audio test bench: ?audioDemo=1
+  import('./audio-demo')
+    .then((m) => m.startAudioDemo(container))
+    .catch((err) => {
+      console.error(err)
+      showFatal()
+    })
+} else if (directPlay) {
   // Deep link for tests and tools: ?play=1 boots straight into Endless Drive.
   launchGame().catch((err) => {
     console.error(err)
@@ -63,8 +84,11 @@ if (directPlay) {
   })
 } else {
   try {
-    const menu = new MainMenu(container, audio, { startGame: launchGame })
+    const menu = new MainMenu(container, getAudio(), { startGame: launchGame })
     Object.defineProperty(window, '__menu', { value: menu, configurable: true })
+    Object.defineProperty(window, '__career', { value: menu.careerScreen, configurable: true })
+    // Returning from a career race reloads with ?career=1 and reopens Career Mode.
+    if (params.get('career') === '1') menu.openCareer()
   } catch (err) {
     console.error(err)
     showFatal()

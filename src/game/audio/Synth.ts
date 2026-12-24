@@ -6,9 +6,18 @@
  */
 
 export interface EngineWaves {
-  growl: PeriodicWave
-  growl2: PeriodicWave
-  bright: PeriodicWave
+  /** Exhaust pulse, soft spectrum (low load / idle body). */
+  pulseDark: PeriodicWave
+  /** Exhaust pulse, hard spectrum (opens with throttle for the roar). */
+  pulseHard: PeriodicWave
+  /** Second exhaust bank, slightly different pulse shape for roughness. */
+  pulseBank: PeriodicWave
+  /** Half-order sub rumble (firing / 2). */
+  sub: PeriodicWave
+  /** Quarter-order deep foundation (firing / 4). */
+  deep: PeriodicWave
+  /** Soft induction drone (twice firing, low harmonics only). */
+  intake: PeriodicWave
 }
 
 export interface UiBuffers {
@@ -80,28 +89,61 @@ export function makeNoiseBuffer(
   return buf
 }
 
-function periodicWave(ctx: BaseAudioContext, amps: number[]): PeriodicWave {
+/**
+ * Harmonic wave with per-partial phase. Cosine phase (0) gives a thumping
+ * pulse train; sine phase (pi/2) gives a sawtooth. A small phase spread makes
+ * the pulse wider and less electronic than a pure saw or square wave.
+ */
+function phasedWave(ctx: BaseAudioContext, amps: number[], phase: (n: number) => number): PeriodicWave {
   const real = new Float32Array(amps.length + 1)
   const imag = new Float32Array(amps.length + 1)
-  for (let i = 0; i < amps.length; i++) imag[i + 1] = amps[i]
+  for (let i = 0; i < amps.length; i++) {
+    const n = i + 1
+    const p = phase(n)
+    real[n] = amps[i] * Math.cos(p)
+    imag[n] = amps[i] * Math.sin(p)
+  }
   return ctx.createPeriodicWave(real, imag, { disableNormalization: false })
 }
 
-/** Rich engine harmonics. The firing fundamental sits at index 0. */
+/**
+ * Engine waveforms built as exhaust pulse trains rather than sawtooth stacks.
+ * The firing fundamental sits at index 0 of each amplitude list. High orders
+ * roll off quickly so the engine has body instead of buzz; the low-pass,
+ * peaking and saturation stages in EngineAudio finish the exhaust voicing.
+ */
 export function createEngineWaves(ctx: BaseAudioContext): EngineWaves {
   return {
-    growl: periodicWave(ctx, [
-      1.0, 0.58, 0.48, 0.34, 0.27, 0.22, 0.17, 0.14, 0.12, 0.09, 0.08, 0.06,
-      0.05, 0.045, 0.035, 0.03, 0.025, 0.02, 0.018, 0.015, 0.012, 0.01, 0.009, 0.008,
-    ]),
-    growl2: periodicWave(ctx, [
-      0.9, 0.66, 0.4, 0.4, 0.24, 0.26, 0.15, 0.16, 0.1, 0.11, 0.07, 0.07, 0.05,
-      0.05, 0.034, 0.035, 0.024, 0.024, 0.017, 0.017, 0.012, 0.012, 0.009, 0.009,
-    ]),
-    bright: periodicWave(ctx, [
-      0.55, 1.0, 0.5, 0.6, 0.36, 0.38, 0.24, 0.23, 0.16, 0.14, 0.1, 0.085, 0.06,
-      0.05, 0.038, 0.03, 0.024, 0.018, 0.014, 0.011,
-    ]),
+    pulseDark: phasedWave(
+      ctx,
+      [1.0, 0.7, 0.5, 0.36, 0.27, 0.2, 0.145, 0.105, 0.075, 0.052, 0.036, 0.025, 0.017, 0.011, 0.007, 0.004],
+      (n) => 0.09 * Math.pow(n, 1.35),
+    ),
+    pulseHard: phasedWave(
+      ctx,
+      [1.0, 0.78, 0.62, 0.48, 0.38, 0.3, 0.23, 0.175, 0.132, 0.1, 0.075, 0.056, 0.042, 0.031, 0.023, 0.017, 0.012, 0.009],
+      (n) => 0.06 * Math.pow(n, 1.35),
+    ),
+    pulseBank: phasedWave(
+      ctx,
+      [1.0, 0.65, 0.42, 0.3, 0.2, 0.13, 0.085, 0.055, 0.035, 0.022, 0.014, 0.008],
+      (n) => 0.35 + 0.14 * Math.pow(n, 1.2),
+    ),
+    sub: phasedWave(
+      ctx,
+      [1.0, 0.2, 0.09, 0.04, 0.02],
+      () => Math.PI / 2,
+    ),
+    deep: phasedWave(
+      ctx,
+      [1.0, 0.28, 0.12, 0.05],
+      () => Math.PI / 2,
+    ),
+    intake: phasedWave(
+      ctx,
+      [1.0, 0.38, 0.2, 0.1, 0.05, 0.025, 0.012],
+      (n) => 0.7 + 0.25 * n,
+    ),
   }
 }
 

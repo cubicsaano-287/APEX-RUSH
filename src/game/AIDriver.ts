@@ -78,6 +78,9 @@ export class AIDriver {
   private stuckTimer = 0
   private lastSteer = 0
   private nitroCooldown = 0
+  private readonly consistency: number
+  private readonly pacePhase: number
+  private clock = 0
   private nitroWasActive = false
   private wetGripLoss = 0
   private readonly target = new THREE.Vector3()
@@ -86,6 +89,9 @@ export class AIDriver {
     this.vehicle = vehicle
     this.profile = profile
     this.speedProfile = raceLine.buildSpeedProfile(profile.lateralG, profile.brakeDecel, profile.topSpeed, profile.lineScale)
+    // Career Mode can set a consistency value. Endless Drive leaves it unset (1 = steady).
+    this.consistency = profile.consistency ?? 1
+    this.pacePhase = [...profile.id].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) * 0.37
   }
 
   /** Clear transient driving and traffic states. */
@@ -179,6 +185,7 @@ export class AIDriver {
       return
     }
 
+    this.clock += dt
     const speed = Math.max(0, v.forwardSpeed)
     const idx = v.trackIndex
     const stepM = raceLine.step
@@ -526,6 +533,11 @@ export class AIDriver {
     const safeAbsSpeed = Math.min(baseTarget, speedCap)
     let targetSpeed = isFinite(safeAbsSpeed) ? Math.max(0, safeAbsSpeed) : baseTarget
     if (Math.abs(myLat) > maxLat - 0.05) targetSpeed *= 0.88
+    // Lower consistency adds a slow, driver-specific pace drift (never below 91% of target).
+    if (this.consistency < 0.999) {
+      const wave = 0.5 + 0.5 * Math.sin(this.clock * 0.43 + this.pacePhase)
+      targetSpeed *= 1 - (1 - this.consistency) * 0.1 * wave
+    }
     // Wet road: ease off slightly so the lower grip stays tidy and controllable.
     targetSpeed *= 1 - clamp(this.wetGripLoss * 0.7, 0, 0.2)
 

@@ -305,7 +305,7 @@ export class AudioManager {
     const pink = makeNoiseBuffer(ctx, 3.0, 1, 202, true)
     const crowd = makeNoiseBuffer(ctx, 3.6, 2, 303, true)
 
-    this.engineAudio = new EngineAudio(ctx, this.engineGate, createEngineWaves(ctx), white)
+    this.engineAudio = new EngineAudio(ctx, this.engineGate, createEngineWaves(ctx), white, pink)
     this.driveAudio = new DriveAudio(ctx, this.driveGate, white)
     this.ambienceAudio = new AmbienceAudio(ctx, this.environmentBus, white, pink, crowd, (pan) => this.playBird(pan))
     this.uiBuffers = createUiBuffers(ctx)

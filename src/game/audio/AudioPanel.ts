@@ -7,6 +7,8 @@ const VOLUME_KEYS: VolumeKey[] = ['master', 'engine', 'effects', 'environment']
 interface PanelCallbacks {
   onResume: () => void
   onExit?: () => void
+  /** Label for the exit button. Defaults to EXIT TO MENU. */
+  exitLabel?: string
 }
 
 /**
@@ -42,7 +44,7 @@ export class AudioPanel {
       <div class="pause-actions">
         <button type="button" class="menu-btn primary" id="pause-resume">RESUME</button>
         <button type="button" class="menu-btn" id="pause-audio" aria-expanded="false" aria-controls="audio-panel">AUDIO SETTINGS</button>
-        <button type="button" class="menu-btn" id="pause-exit">EXIT TO MENU</button>
+        <button type="button" class="menu-btn" id="pause-exit">${callbacks.exitLabel ?? 'EXIT TO MENU'}</button>
       </div>
       <div id="audio-panel" role="group" aria-label="Audio settings" hidden>
         <div class="audio-panel-head"><span class="label">AUDIO SETTINGS</span><span class="audio-hint">DRAG TO ADJUST</span></div>
