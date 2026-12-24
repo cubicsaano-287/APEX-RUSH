@@ -46,97 +46,62 @@ export function archCurve(z: number, arch: Arch, wheelY = WHEEL_Y): number {
   return wheelY + Math.sqrt(arch.r * arch.r - dz * dz)
 }
 
-export function hullLowerEdge(spec: HullSpec, z: number): number {
-  let y = curveValue(spec.lower, z)
-  if (spec.arches) {
-    for (const arch of spec.arches) y = Math.max(y, archCurve(z, arch))
-  }
-  return y
-}
-
 export function hullWidthAt(spec: HullSpec, z: number): number {
   return Math.max(0.2, curveValue(spec.width, z))
 }
 
-/** Full cross-section ring for a hull station: lower edge left, over the top, to right lower edge. */
-export function hullRingFor(spec: HullSpec, z: number): Array<[number, number]> {
-  const w = hullWidthAt(spec, z)
-  const yL = hullLowerEdge(spec, z)
-  const yC = curveValue(spec.center, z)
-  let yF = curveValue(spec.fender, z)
-  yF = Math.max(yF, yC + 0.02, yL + 0.045)
-  const h = yF - yL
-  const yd = yF - yC
-  const p3y = yL + 0.78 * h
-  const left: Array<[number, number]> = [
-    [0.93 * w, yL],
-    [0.985 * w, yL + 0.16 * h],
-    [w, yL + 0.46 * h],
-    [0.995 * w, p3y],
-    [0.965 * w, p3y + (yF - p3y) * 0.55],
-    [0.86 * w, yF],
-    [0.755 * w, yF - Math.max(0.3 * yd, 0.006)],
-    [0.62 * w, yC + 0.32 * yd],
-    [0.38 * w, yC + 0.12 * yd],
-    [0.17 * w, yC + 0.03 * yd],
-    [0, yC + 0.018 * yd],
-  ]
-  const ring: Array<[number, number]> = left.slice()
-  for (let i = left.length - 2; i >= 0; i--) ring.push([-left[i][0], left[i][1]])
-  return ring
+export interface LoftedHullOpts {
+  hull: HullSpec
+  /** Body cross-section ring for a given z. */
+  ringFor: (z: number) => Array<[number, number]>
+  /** Station counts for showroom / race / AI. */
+  stations?: readonly [number, number, number]
+  /** Dark undertray box under the shell. */
+  tray: { width: number; length: number; y: number }
+  /** Painted arch lip tube; omit for no lip. */
+  lip?: { radius: number; stations: readonly [number, number, number]; samples: readonly [number, number, number] }
+  /** Inboard X of the dark wheel-well liners. */
+  wellX?: number
 }
 
-/** Loft the main body shell of a closed car from its key curves. */
-export function hullGeometry(spec: HullSpec, lod: CarLod = 'showroom'): THREE.BufferGeometry {
-  const stations = spec.stations ?? clampLod(lod, 120, 72, 34)
+/**
+ * Loft a body shell from custom cross-sections, with dark undertray, wheel-well
+ * liners and painted arch lips. Used by the GT3 and LMH builders whose rings
+ * differ from the generic closed-hull shape.
+ */
+export function addLoftedHull(ctx: BodyContext, opts: LoftedHullOpts): void {
+  const { hull } = opts
+  const st = opts.stations ?? [136, 84, 36]
+  const count = clampLod(ctx.lod, st[0], st[1], st[2])
   const sections: LoftSection[] = []
-  for (let i = 0; i <= stations; i++) {
-    const z = spec.zRear + (i / stations) * (spec.zFront - spec.zRear)
-    sections.push({ z, ring: hullRingFor(spec, z) })
+  for (let i = 0; i <= count; i++) {
+    const z = hull.zRear + (i / count) * (hull.zFront - hull.zRear)
+    sections.push({ z, ring: opts.ringFor(z) })
   }
-  return loftSurface(sections, { capFront: true, capRear: true })
-}
+  ctx.add(loftSurface(sections, { capFront: true, capRear: true }), ctx.mats.paint)
+  ctx.add(new THREE.BoxGeometry(opts.tray.width, 0.035, opts.tray.length), ctx.mats.matte, 0, opts.tray.y, 0, 0, 0, 0, 1, false)
 
-/** Add the body shell, dark undertray, wheel wells and painted arch lips. */
-export function addClosedHull(
-  ctx: BodyContext,
-  spec: HullSpec,
-  opts: { trayWidth?: number; trayY?: number; lips?: boolean; wells?: boolean } = {},
-): void {
-  ctx.add(hullGeometry(spec, ctx.lod), ctx.mats.paint)
-  const zMid = (spec.zFront + spec.zRear) / 2
-  const len = spec.zFront - spec.zRear - 0.55
-  ctx.add(
-    new THREE.BoxGeometry(opts.trayWidth ?? 1.34, 0.035, len),
-    ctx.mats.matte,
-    0,
-    opts.trayY ?? -0.275,
-    zMid,
-    0,
-    0,
-    0,
-    1,
-    false,
-  )
-  if (!spec.arches || opts.wells === false) return
+  if (!hull.arches) return
+  const wellX = opts.wellX ?? 0.9
+  const wellSeg = clampLod(ctx.lod, 36, 24, 12)
+  const lip = opts.lip
   for (const side of [-1, 1] as const) {
-    const wellGeo = new THREE.CircleGeometry(0.36, clampLod(ctx.lod, 28, 20, 10))
-    wellGeo.rotateY((side * Math.PI) / 2)
-    for (const arch of spec.arches) {
-      ctx.add(wellGeo, ctx.mats.matte, side * 0.6, WHEEL_Y, arch.z, 0, 0, 0, 1, false)
-      if (opts.lips === false) continue
-      const baseLow = curveValue(spec.lower, arch.z)
+    for (const arch of hull.arches) {
+      // Dark liner filling the narrow gap above the tyre.
+      const well = new THREE.CircleGeometry(arch.r - 0.004, wellSeg, 0, Math.PI)
+      well.rotateY((side * Math.PI) / 2)
+      ctx.add(well, ctx.mats.matte, side * wellX, WHEEL_Y, arch.z, 0, 0, 0, 1, false)
+      if (!lip) continue
+      // Painted arch lip that follows the wheel opening.
+      const baseLow = curveValue(hull.lower, arch.z)
       const half = Math.sqrt(Math.max(0, arch.r * arch.r - (WHEEL_Y - baseLow) ** 2))
-      const pts: THREE.Vector3[] = []
-      const n = clampLod(ctx.lod, 14, 10, 6)
-      for (let i = 0; i <= n; i++) {
-        const z = arch.z - half + (i / n) * half * 2
-        const y = archCurve(z, arch) + 0.006
-        const x = side * (hullWidthAt(spec, z) * 0.935 + 0.004)
-        pts.push(new THREE.Vector3(x, y, z))
+      const pts: Vec3[] = []
+      const samples = clampLod(ctx.lod, lip.samples[0], lip.samples[1], lip.samples[2])
+      for (let i = 0; i <= samples; i++) {
+        const z = arch.z - half + (i / samples) * half * 2
+        pts.push([side * (curveValue(hull.width, z) * 0.985 + 0.002), archCurve(z, arch) + 0.008, z])
       }
-      const curve = new THREE.CatmullRomCurve3(pts)
-      ctx.add(new THREE.TubeGeometry(curve, clampLod(ctx.lod, 22, 14, 8), 0.014, clampLod(ctx.lod, 6, 5, 4), false), ctx.mats.paint)
+      ctx.tube(pts, lip.radius, ctx.mats.paint, clampLod(ctx.lod, 7, 5, 4), clampLod(ctx.lod, lip.stations[0], lip.stations[1], lip.stations[2]))
     }
   }
 }

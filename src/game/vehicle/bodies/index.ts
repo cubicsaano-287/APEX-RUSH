@@ -1,11 +1,18 @@
 import type { BodyKind } from '../models'
 import type { BodyContext } from './types'
-import { buildApexFw, buildApexGp, buildVortexFw } from './openWheel'
-import { buildAureliaRs, buildKestrelEnduro, buildSovereignS, buildTalonGt, buildVesperGt } from './gt'
-import { buildSovereign24, buildTalonR } from './prototype'
+import { buildApexFw, buildApexGp, buildVortexFw } from './f1'
+import { buildTalonGt } from './talonGt'
+import { buildAureliaRs } from './gt3'
+import { buildSovereignS } from './gtS'
+import { buildKestrel07 } from './kestrel07'
+import { buildKestrelEnduro } from './kestrelEnduro'
+import { buildSovereign24 } from './lmh'
+import { buildTalonR } from './lmp'
+import { buildVesperGt } from './vesperGt'
 
-/** Body builders for every model except the original Kestrel 07 (built by CarModel). */
-const BUILDERS: Partial<Record<BodyKind, (ctx: BodyContext) => void>> = {
+/** Body builder registry: one entry for every model in the garage. */
+const BUILDERS: Record<BodyKind, (ctx: BodyContext) => void> = {
+  kestrel: buildKestrel07,
   kestrelEnduro: buildKestrelEnduro,
   vesperGt: buildVesperGt,
   talonGt: buildTalonGt,
@@ -19,7 +26,5 @@ const BUILDERS: Partial<Record<BodyKind, (ctx: BodyContext) => void>> = {
 }
 
 export function buildVehicleBody(kind: BodyKind, ctx: BodyContext): void {
-  const builder = BUILDERS[kind]
-  if (!builder) throw new Error(`No body builder for ${kind}`)
-  builder(ctx)
+  BUILDERS[kind](ctx)
 }

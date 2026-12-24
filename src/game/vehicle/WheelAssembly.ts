@@ -15,6 +15,8 @@ export interface WheelOptions {
   style?: WheelStyleId
   /** Low detail is used for AI opponents (fewer segments, fewer meshes). */
   detail?: 'high' | 'low'
+  /** Rim radius as a fraction of the tyre radius. Defaults to 0.716; race slicks use about 0.8. Clamped to 0.60-0.88. */
+  rimRatio?: number
 }
 
 export interface WheelAssembly {
@@ -47,6 +49,16 @@ interface CachedWheel {
   users: number
 }
 
+/** Rim ratio of the standard road wheel; race slick ratios sit above it. */
+const DEFAULT_RIM_RATIO = 0.716
+const MIN_RIM_RATIO = 0.6
+const MAX_RIM_RATIO = 0.88
+
+function normalizeRimRatio(ratio: number | undefined): number {
+  if (ratio === undefined || !Number.isFinite(ratio)) return DEFAULT_RIM_RATIO
+  return Math.min(MAX_RIM_RATIO, Math.max(MIN_RIM_RATIO, ratio))
+}
+
 /** Shared wheel geometry; each entry counts the wheel assemblies that use it. */
 const geometryCache = new Map<string, CachedWheel>()
 const rimMaterialCache = new Map<string, THREE.MeshStandardMaterial>()
@@ -67,27 +79,38 @@ function rimMaterial(style: WheelStyleId): THREE.MeshStandardMaterial {
   return mat
 }
 
-function buildWheelGeometries(radius: number, width: number, side: 1 | -1, spokeCount: number, detail: 'high' | 'low' = 'high'): WheelGeometries {
+function buildWheelGeometries(
+  radius: number,
+  width: number,
+  side: 1 | -1,
+  spokeCount: number,
+  detail: 'high' | 'low' = 'high',
+  rimRatio = DEFAULT_RIM_RATIO,
+): WheelGeometries {
   const half = width / 2
-  const rimR = radius * 0.716
+  const rimR = radius * rimRatio
+  // Spoke pattern, lugs and brake parts are modelled at the default ratio and scale from it.
+  const k = rimR / (radius * DEFAULT_RIM_RATIO)
   const faceX = side * (half - 0.038)
   const lathe = detail === 'low' ? 18 : 44
   const radial = detail === 'low' ? 20 : 36
 
-  // Tire: lathe a rounded section (bead, sidewall, shoulder, tread crown).
-  const bead = rimR + 0.003
+  // Tire: lathe a rounded section scaled to the sidewall height.
+  const sw = radius - rimR
+  const bead = rimR + 0.004
+  const shoulder = rimR + sw * 0.72
   const profile: THREE.Vector2[] = [
-    new THREE.Vector2(bead, -half + 0.018),
-    new THREE.Vector2(bead + 0.038, -half),
-    new THREE.Vector2(rimR + 0.07, -half + 0.02),
-    new THREE.Vector2(radius - 0.014, -half + 0.048),
+    new THREE.Vector2(bead, -half + 0.016),
+    new THREE.Vector2(rimR + sw * 0.35, -half),
+    new THREE.Vector2(shoulder, -half + 0.02),
+    new THREE.Vector2(radius - sw * 0.14, -half + 0.046),
     new THREE.Vector2(radius, -half * 0.46),
     new THREE.Vector2(radius, 0),
     new THREE.Vector2(radius, half * 0.46),
-    new THREE.Vector2(radius - 0.014, half - 0.048),
-    new THREE.Vector2(rimR + 0.07, half - 0.02),
-    new THREE.Vector2(bead + 0.038, half),
-    new THREE.Vector2(bead, half - 0.018),
+    new THREE.Vector2(radius - sw * 0.14, half - 0.046),
+    new THREE.Vector2(shoulder, half - 0.02),
+    new THREE.Vector2(rimR + sw * 0.35, half),
+    new THREE.Vector2(bead, half - 0.016),
   ]
   const tire = new THREE.LatheGeometry(profile, lathe)
   tire.rotateZ(-Math.PI / 2)
@@ -133,42 +156,45 @@ function buildWheelGeometries(radius: number, width: number, side: 1 | -1, spoke
   })
   spokeBase.translate(0, 0, -depth / 2)
   const spokeParts: THREE.BufferGeometry[] = []
-  for (let k = 0; k < spokeCount; k++) {
+  for (let i = 0; i < spokeCount; i++) {
     const m = new THREE.Matrix4()
       .makeTranslation(faceX, 0, 0)
-      .multiply(new THREE.Matrix4().makeRotationX((k * Math.PI * 2) / spokeCount))
+      .multiply(new THREE.Matrix4().makeRotationX((i * Math.PI * 2) / spokeCount))
       .multiply(new THREE.Matrix4().makeRotationY(Math.PI / 2))
     spokeParts.push(spokeBase.clone().applyMatrix4(m))
   }
   const spokes = mergeAll(spokeParts)
+  // Scale the spoke pattern with the rim diameter.
+  if (Math.abs(k - 1) > 0.001) spokes.applyMatrix4(new THREE.Matrix4().makeScale(1, k, k))
 
   // Wheel lug nuts (merged) and centre cap.
   const lugParts: THREE.BufferGeometry[] = []
   const lugBase = new THREE.CylinderGeometry(0.011, 0.011, 0.024, 6)
   lugBase.rotateZ(Math.PI / 2)
-  for (let k = 0; k < 5; k++) {
-    const a = (k * Math.PI * 2) / 5
-    lugParts.push(lugBase.clone().translate(faceX + side * 0.018, Math.sin(a) * 0.048, Math.cos(a) * 0.048))
+  const lugR = 0.048 * k
+  for (let i = 0; i < 5; i++) {
+    const a = (i * Math.PI * 2) / 5
+    lugParts.push(lugBase.clone().translate(faceX + side * 0.018, Math.sin(a) * lugR, Math.cos(a) * lugR))
   }
   const lugs = mergeAll(lugParts)
-  const cap = new THREE.CylinderGeometry(0.033, 0.036, 0.022, 20)
+  const cap = new THREE.CylinderGeometry(0.14 * rimR, 0.152 * rimR, 0.022, 20)
   cap.rotateZ(Math.PI / 2)
   cap.translate(faceX + side * 0.021, 0, 0)
 
-  // Brake disc, groove and hat sit inboard of the spokes.
+  // Brake disc, groove and hat sit inboard of the spokes and grow with the rim.
   const discX = faceX - side * 0.042
-  const disc = new THREE.CylinderGeometry(0.195, 0.195, 0.024, radial)
+  const disc = new THREE.CylinderGeometry(0.825 * rimR, 0.825 * rimR, 0.024, radial)
   disc.rotateZ(Math.PI / 2)
   disc.translate(discX, 0, 0)
-  const discGroove = new THREE.TorusGeometry(0.148, 0.0035, 6, 40)
+  const discGroove = new THREE.TorusGeometry(0.626 * rimR, 0.0035, 6, 40)
   discGroove.rotateY(Math.PI / 2)
   discGroove.translate(discX + side * 0.013, 0, 0)
-  const discHat = new THREE.CylinderGeometry(0.075, 0.082, 0.046, 24)
+  const discHat = new THREE.CylinderGeometry(0.32 * rimR, 0.35 * rimR, 0.046, 24)
   discHat.rotateZ(Math.PI / 2)
   discHat.translate(discX + side * 0.018, 0, 0)
 
   // Caliper: a thick arc that hugs the front-top edge of the disc.
-  const caliper = new THREE.TorusGeometry(0.172, 0.034, 8, 14, 1.08)
+  const caliper = new THREE.TorusGeometry(0.728 * rimR, 0.034, 8, 14, 1.08)
   caliper.rotateY(Math.PI / 2)
   caliper.rotateX(2.06)
   caliper.translate(discX + side * 0.008, 0, 0)
@@ -180,12 +206,13 @@ function buildWheelGeometries(radius: number, width: number, side: 1 | -1, spoke
 export function createWheelAssembly(mats: CarMaterialSet, opts: WheelOptions): WheelAssembly {
   const style = getWheelOption(opts.style)
   const detail = opts.detail ?? 'high'
-  const key = `${opts.radius.toFixed(3)}|${opts.width.toFixed(3)}|${opts.side}|${style.id}|${detail}`
+  const rimRatio = normalizeRimRatio(opts.rimRatio)
+  const key = `${opts.radius.toFixed(3)}|${opts.width.toFixed(3)}|${opts.side}|${style.id}|${detail}|${rimRatio.toFixed(3)}`
   let cached = geometryCache.get(key)
   if (cached) {
     cached.users++
   } else {
-    cached = { geos: buildWheelGeometries(opts.radius, opts.width, opts.side, style.spokes, detail), style: style.id, users: 1 }
+    cached = { geos: buildWheelGeometries(opts.radius, opts.width, opts.side, style.spokes, detail, rimRatio), style: style.id, users: 1 }
     geometryCache.set(key, cached)
   }
   const geos = cached.geos

@@ -32,6 +32,8 @@ export interface VehicleModelSpec {
   accentAlt: number
   /** Visual tyre widths (front, rear) in metres. Radius stays CAR.wheelRadius. */
   wheelWidth: { front: number; rear: number }
+  /** Rim radius as a fraction of the tyre radius. Defaults to 0.716; race slicks use about 0.8. */
+  rimRatio?: number
   /** Exhaust tip positions in car space, shared with the nitro flame effects. */
   exhausts: readonly Vec3[]
   /** Headlight spotlight positions and aim points. */
@@ -72,6 +74,7 @@ const MODELS: Record<string, VehicleModelSpec> = {
     accent: 0xd7b56d,
     accentAlt: 0x121518,
     wheelWidth: { front: 0.25, rear: 0.295 },
+    rimRatio: 0.78,
     exhausts: [
       [-0.24, -0.175, -2.1],
       [0.24, -0.175, -2.1],
@@ -86,6 +89,7 @@ const MODELS: Record<string, VehicleModelSpec> = {
     accent: 0xe9dfcc,
     accentAlt: 0x1b1f26,
     wheelWidth: { front: 0.255, rear: 0.3 },
+    rimRatio: 0.78,
     exhausts: [
       [-0.235, -0.185, -2.04],
       [0.235, -0.185, -2.04],
@@ -100,6 +104,7 @@ const MODELS: Record<string, VehicleModelSpec> = {
     accent: 0xe9dfcc,
     accentAlt: 0x15181c,
     wheelWidth: { front: 0.265, rear: 0.325 },
+    rimRatio: 0.79,
     exhausts: [
       [-0.15, 0.02, -2.03],
       [0.15, 0.02, -2.03],
@@ -110,10 +115,11 @@ const MODELS: Record<string, VehicleModelSpec> = {
     body: 'aureliaRs',
     accent: 0xb4202a,
     accentAlt: 0xe9dfcc,
-    wheelWidth: { front: 0.275, rear: 0.335 },
+    wheelWidth: { front: 0.285, rear: 0.345 },
+    rimRatio: 0.8,
     exhausts: [
-      [-0.21, -0.16, -2.05],
-      [0.21, -0.16, -2.05],
+      [-0.1, 0.19, -2.085],
+      [0.1, 0.19, -2.085],
     ],
     spots: SPOT_LOW,
   },
@@ -122,6 +128,7 @@ const MODELS: Record<string, VehicleModelSpec> = {
     accent: 0xc9a24b,
     accentAlt: 0xece5d6,
     wheelWidth: { front: 0.275, rear: 0.34 },
+    rimRatio: 0.8,
     exhausts: [
       [-0.13, 0.02, -2.07],
       [0.13, 0.02, -2.07],
@@ -133,6 +140,7 @@ const MODELS: Record<string, VehicleModelSpec> = {
     accent: 0xe9dfcc,
     accentAlt: 0x15181c,
     wheelWidth: { front: 0.275, rear: 0.335 },
+    rimRatio: 0.79,
     exhausts: [
       [-0.2, -0.17, -2.14],
       [0.2, -0.17, -2.14],
@@ -143,7 +151,8 @@ const MODELS: Record<string, VehicleModelSpec> = {
     body: 'sovereign24',
     accent: 0xf0ead9,
     accentAlt: 0xd9822b,
-    wheelWidth: { front: 0.285, rear: 0.35 },
+    wheelWidth: { front: 0.295, rear: 0.36 },
+    rimRatio: 0.79,
     exhausts: [[0, 0.08, -2.14]],
     spots: [
       { x: -0.52, y: 0.3, z: 1.9, tx: -0.25, ty: -0.65, tz: 24 },
