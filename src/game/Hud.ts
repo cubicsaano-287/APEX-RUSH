@@ -145,7 +145,7 @@ export class Hud {
       <div id="hud-map" class="panel">
         <canvas id="minimap" width="${this.mapSize}" height="${this.mapSize}"></canvas>
         <div id="cam-chip"><span class="cam-dot"></span><span id="cam-name">CHASE</span></div>
-        <div id="env-chip" title="${env.name}" style="--env-accent:${env.accentCss}"><span class="env-dot"></span><span id="env-name">${env.short}</span></div>
+        <div id="env-chip" title="${env.name} · ${data.layout.name}" style="--env-accent:${env.accentCss}"><span class="env-dot"></span><span id="env-name">${env.short}</span></div>
         <div id="climate-chip" title="Time and weather"><span class="climate-dot"></span><span id="climate-name">DAY · CLEAR</span></div>
       </div>
       <div id="hud-speed-cluster">

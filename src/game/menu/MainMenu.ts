@@ -710,6 +710,10 @@ export class MainMenu {
                     <div class="mm-setting-copy"><div class="mm-setting-name">Wet road grip</div><div class="mm-setting-desc">Assisted trims wet-road grip loss so rain is easier to manage. Dry handling is unchanged.</div></div>
                     ${seg('driving.wetAssist', 'Wet road grip', s.driving.wetAssist, [['standard', 'STANDARD'], ['assisted', 'ASSISTED']])}
                   </div>
+                  <div class="mm-setting-row">
+                    <div class="mm-setting-copy"><div class="mm-setting-name">AI difficulty</div><div class="mm-setting-desc">Opponent strength in Endless Drive. Beginner brakes early and holds back. Expert uses late braking, strong cornering and hard but fair racing. Career Mode sets its own rival strength per championship.</div></div>
+                    ${seg('driving.aiDifficulty', 'AI difficulty', s.driving.aiDifficulty, [['beginner', 'BEGINNER'], ['normal', 'NORMAL'], ['hard', 'HARD'], ['expert', 'EXPERT']])}
+                  </div>
                   <p class="mm-pane-note">Driving settings apply the next time you start a drive.</p>
                 </div>
               </div>
@@ -1186,6 +1190,9 @@ export class MainMenu {
       case 'driving.wetAssist':
         if (raw === 'standard' || raw === 'assisted') s.driving.wetAssist = raw
         break
+      case 'driving.aiDifficulty':
+        if (raw === 'beginner' || raw === 'normal' || raw === 'hard' || raw === 'expert') s.driving.aiDifficulty = raw
+        break
       default:
         return
     }
@@ -1244,6 +1251,8 @@ export class MainMenu {
         return s.driving.steering
       case 'driving.wetAssist':
         return s.driving.wetAssist
+      case 'driving.aiDifficulty':
+        return s.driving.aiDifficulty
       default:
         return ''
     }

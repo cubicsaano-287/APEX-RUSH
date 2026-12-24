@@ -1,7 +1,7 @@
 import RAPIER from '@dimforge/rapier3d'
 import { FIXED_DT, NITRO } from './config'
 import { World } from './World'
-import { TrackData } from './trackData'
+import { TrackData, layoutForEnvironment } from './trackData'
 import { Track } from './Track'
 import { Vehicle } from './Vehicle'
 import { ChaseCamera } from './ChaseCamera'
@@ -9,6 +9,13 @@ import { Hud } from './Hud'
 import { Input } from './Input'
 import { RaceLine } from './RaceLine'
 import { RaceField } from './RaceField'
+import {
+  DEFAULT_AI_DIFFICULTY,
+  getAIDifficulty,
+  isAIDifficultyId,
+  type AIDifficulty,
+  type AIDifficultyId,
+} from './aiConfig'
 import { NitroSystem } from './NitroSystem'
 import { NitroEffects } from './NitroEffects'
 import { AudioManager } from './audio/AudioManager'
@@ -33,10 +40,8 @@ import {
 import { getEffectiveVehicleTuning, getSelectedVehicle, getVehicleLook } from './vehicles/garage'
 import { getVehicleDefinition } from './vehicles/definitions'
 import { buildCareerAIProfiles } from './career/ai'
-import { AI_MODEL_CYCLES } from './vehicle/models'
+import { aiModelCycleFor } from './vehicle/models'
 import {
-  TRACK_COUNT,
-  TRACK_LENGTH_M,
   circuitsShareLayout,
   getCircuit,
   type CircuitDefinition,
@@ -96,6 +101,9 @@ export class Game {
   readonly rain: RainSystem
   readonly career: CareerRaceConfig | null
   readonly timeTrial: TimeTrialConfig | null
+  /** AI strength for Endless Drive (selected in Settings or by a `?ai=` URL override). */
+  readonly aiDifficultyId: AIDifficultyId
+  readonly aiDifficulty: AIDifficulty
   lastCareerSummary: CareerRoundSummary | null = null
   lastTimeTrialSummary: TimeTrialSummary | null = null
   climateFrame: ClimateFrame
@@ -148,6 +156,12 @@ export class Game {
     const settings = save.settings
     this.career = options.career ?? null
     this.timeTrial = options.timeTrial ?? null
+    // Endless Drive AI strength: URL override (?ai=hard) for tools, else the saved setting.
+    const aiParam = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('ai') : null
+    this.aiDifficultyId = isAIDifficultyId(aiParam)
+      ? aiParam
+      : (settings.driving.aiDifficulty ?? DEFAULT_AI_DIFFICULTY)
+    this.aiDifficulty = getAIDifficulty(this.aiDifficultyId)
     const tt = this.timeTrial
     this.ttCircuit = tt ? getCircuit(tt.circuitId) ?? null : null
     this.wetAssistMul = tt
@@ -178,7 +192,7 @@ export class Game {
     this.physics = new RAPIER.World({ x: 0, y: -9.81, z: 0 })
     this.physics.timestep = FIXED_DT
 
-    this.data = new TrackData()
+    this.data = new TrackData(layoutForEnvironment(this.environment.id))
     this.rain.setTunnelZones(tunnelZonesFor(this.environment, this.data))
     this.track = new Track(this.data, this.physics, this.world.scene, this.world.maxAnisotropy, this.environment)
     // Garage selection drives physics tuning, paint, wheels and race number.
@@ -202,6 +216,8 @@ export class Game {
     this.vehicle.model.setWheels(vehicleLook.wheels)
     this.vehicle.model.setNumber(vehicleLook.number)
     this.raceLine = new RaceLine(this.data)
+    // Opponents drive the same car class as the player's selected car.
+    const aiModels = aiModelCycleFor(selectedVehicle.id)
     this.raceField = new RaceField(
       this.physics,
       this.world.scene,
@@ -215,9 +231,10 @@ export class Game {
           ? {
               totalLaps: this.career.totalLaps,
               profiles: buildCareerAIProfiles(this.career.ai),
-              vehicleIds: AI_MODEL_CYCLES[selectedVehicle.discipline],
+              vehicleIds: aiModels,
+              difficulty: 'normal',
             }
-          : { vehicleIds: AI_MODEL_CYCLES[selectedVehicle.discipline] },
+          : { vehicleIds: aiModels, difficulty: this.aiDifficultyId },
     )
 
     this.nitro = new NitroSystem(vehicleTuning.nitroCapacityMul, vehicleTuning.nitroRegenMul)
@@ -264,7 +281,7 @@ export class Game {
       this.ttStartBestMs = record?.bestMs ?? null
       this.ttGhostHasLap = !!record?.ghost
       this.ttGhost = new GhostCar(this.world.scene, this.world.maxAnisotropy, vehicleLook)
-      this.ttGhost.setLap(record?.ghost ?? null, TRACK_COUNT)
+      this.ttGhost.setLap(record?.ghost ?? null, this.data.count)
       this.ttGhost.setEnabled(tt.ghostEnabled)
     }
     if (settings.controls.preset === 'arrows') {
@@ -588,10 +605,12 @@ export class Game {
       this.input.brake === 0 &&
       this.vehicle.forwardSpeed > -0.5
     this.nitro.update(dt, nitroRequest)
-    const wetGripLoss =
-      this.climateFrame.wetness * this.environment.weather.rain.wetGrip * this.wetAssistMul
+    // Raw wetness loss drives the AI and their car physics; the player's wet
+    // assist only trims the loss on the player's own car.
+    const rawWetLoss = this.climateFrame.wetness * this.environment.weather.rain.wetGrip
+    const wetGripLoss = rawWetLoss * this.wetAssistMul
     this.vehicle.step(dt, this.input, !racing, this.nitro.power, wetGripLoss)
-    this.raceField.step(dt, racing, wetGripLoss)
+    this.raceField.step(dt, racing, rawWetLoss)
     this.physics.step(this.contacts)
     this.handleContactEvents()
     this.vehicle.postStep(this.data)
@@ -774,8 +793,8 @@ export class Game {
     if (!tt) return
     const reference = buildTimeTrialReference(tt.circuitId, this.careerVehicleId)
     this.ttTiming = new TimeTrialTiming({
-      trackCount: TRACK_COUNT,
-      trackLengthM: TRACK_LENGTH_M,
+      trackCount: this.data.count,
+      trackLengthM: this.data.totalLength,
       totalLaps: tt.totalLaps,
       reference,
     })
@@ -786,7 +805,7 @@ export class Game {
     this.ttSessionImproved = false
     this.ttGhostSaved = false
     this.ttGhostHasLap = !!record?.ghost
-    this.ttGhost?.setLap(record?.ghost ?? null, TRACK_COUNT)
+    this.ttGhost?.setLap(record?.ghost ?? null, this.data.count)
     this.ttGhost?.setEnabled(tt.ghostEnabled)
     this.ttGhost?.hide()
   }
@@ -836,7 +855,7 @@ export class Game {
       timing.setReference(buildTimeTrialReference(tt.circuitId, vehicleId))
       const record = getTimeTrialRecord(tt.circuitId, vehicleId)
       this.ttGhostHasLap = !!record?.ghost
-      this.ttGhost?.setLap(record?.ghost ?? null, TRACK_COUNT)
+      this.ttGhost?.setLap(record?.ghost ?? null, this.data.count)
     }
     this.ttRecorder?.reset()
     this.ttHud?.onLap(lap, result.previousBestMs)

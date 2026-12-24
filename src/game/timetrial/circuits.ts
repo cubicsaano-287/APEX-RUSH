@@ -1,13 +1,13 @@
 import { ENVIRONMENT_LIST } from '../environments'
 import type { EnvironmentId } from '../environments'
-import { TrackData } from '../trackData'
+import { DEFAULT_LAYOUT_ID, TRACK_SAMPLES, getTrackData, getTrackLayout, layoutForEnvironment } from '../trackData'
 import { formatTime } from '../utils'
 import type { VehicleDefinition, VehicleTier, VehicleDiscipline } from '../vehicles/types'
 
-/** One shared TrackData instance: circuits use it for length and preview. */
-const TRACK = new TrackData()
+/** Default layout data. Every circuit uses its own layout length and preview. */
+const TRACK = getTrackData(DEFAULT_LAYOUT_ID)
 
-export const TRACK_COUNT = TRACK.count
+export const TRACK_COUNT = TRACK_SAMPLES
 export const TRACK_LENGTH_M = TRACK.totalLength
 export const TRACK_SAMPLE_STEP_M = TRACK.totalLength / TRACK.count
 export const SECTOR_COUNT = 3
@@ -31,6 +31,8 @@ export interface CircuitDefinition {
   accentCss2: string
   layoutId: string
   layoutName: string
+  /** One-line description of the layout character. */
+  layoutCharacter: string
   lengthM: number
   sectors: typeof SECTOR_COUNT
   /** Vehicle requirement, or null when any owned vehicle is allowed. */
@@ -38,32 +40,33 @@ export interface CircuitDefinition {
   description: string
 }
 
-/** All five existing environments currently share the same road layout. */
-export const SHARED_LAYOUT_ID = 'apex-ring-v1'
-export const SHARED_LAYOUT_NAME = 'APEX RING'
-
 const TIER_ORDER: readonly VehicleTier[] = ['D', 'C', 'B', 'A', 'S']
 const tierRank = (tier: VehicleTier): number => TIER_ORDER.indexOf(tier)
 
 /**
- * Circuits are built from the existing environment list. All five venues use
- * the same underlying circuit today; this is stated in the UI rather than
- * presenting them as five different layouts.
+ * Circuits are built from the existing environment list. Each venue is paired
+ * with its own road layout: geometry, width, length and character differ.
  */
-export const CIRCUITS: readonly CircuitDefinition[] = ENVIRONMENT_LIST.map((env) => ({
-  id: env.id,
-  envId: env.id,
-  name: env.name,
-  short: env.short,
-  accentCss: env.accentCss,
-  accentCss2: env.accentCss2,
-  layoutId: SHARED_LAYOUT_ID,
-  layoutName: SHARED_LAYOUT_NAME,
-  lengthM: Math.round(TRACK_LENGTH_M),
-  sectors: SECTOR_COUNT,
-  requires: null,
-  description: env.description,
-}))
+export const CIRCUITS: readonly CircuitDefinition[] = ENVIRONMENT_LIST.map((env) => {
+  const layoutId = layoutForEnvironment(env.id)
+  const layout = getTrackLayout(layoutId)
+  const track = getTrackData(layoutId)
+  return {
+    id: env.id,
+    envId: env.id,
+    name: env.name,
+    short: env.short,
+    accentCss: env.accentCss,
+    accentCss2: env.accentCss2,
+    layoutId,
+    layoutName: layout.name,
+    layoutCharacter: layout.character,
+    lengthM: Math.round(track.totalLength),
+    sectors: SECTOR_COUNT,
+    requires: null,
+    description: `${layout.character} ${env.description}`,
+  }
+})
 
 export const DEFAULT_CIRCUIT_ID = CIRCUITS[0].id
 
@@ -131,33 +134,36 @@ export interface CircuitPreview {
   sectorMarks: Array<{ x: number; y: number }>
 }
 
-let previewCache: CircuitPreview | null = null
+const previewCache = new Map<string, CircuitPreview>()
 
-/** SVG path of the circuit centreline, normalised to a 200 × 120 viewBox. */
-export function getCircuitPreview(): CircuitPreview {
-  if (previewCache) return previewCache
+/** SVG path of one layout's centreline, normalised to a 200 × 120 viewBox. */
+export function getCircuitPreview(layoutId: string = DEFAULT_LAYOUT_ID): CircuitPreview {
+  const data = getTrackData(layoutId)
+  const hit = previewCache.get(data.layoutId)
+  if (hit) return hit
   const vbW = 200
   const vbH = 120
   const pad = 14
-  const w = TRACK.bounds.max.x - TRACK.bounds.min.x
-  const h = TRACK.bounds.max.y - TRACK.bounds.min.y
+  const w = data.bounds.max.x - data.bounds.min.x
+  const h = data.bounds.max.y - data.bounds.min.y
   const scale = Math.min((vbW - pad * 2) / w, (vbH - pad * 2) / h)
-  const offX = (vbW - w * scale) / 2 - TRACK.bounds.min.x * scale
-  const offY = (vbH - h * scale) / 2 - TRACK.bounds.min.y * scale
+  const offX = (vbW - w * scale) / 2 - data.bounds.min.x * scale
+  const offY = (vbH - h * scale) / 2 - data.bounds.min.y * scale
   const map = (x: number, z: number): [number, number] => [offX + x * scale, offY + z * scale]
   let d = ''
-  for (let i = 0; i < TRACK.points.length; i++) {
-    const p = TRACK.points[i]
+  for (let i = 0; i < data.points.length; i++) {
+    const p = data.points[i]
     const [x, y] = map(p.x, p.z)
     d += `${i === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`
   }
-  const [sx, sy] = map(TRACK.points[0].x, TRACK.points[0].z)
+  const [sx, sy] = map(data.points[0].x, data.points[0].z)
   const sectorMarks: Array<{ x: number; y: number }> = []
   for (const k of [1, 2]) {
-    const p = TRACK.points[Math.floor((TRACK.count * k) / SECTOR_COUNT)]
+    const p = data.points[Math.floor((data.count * k) / SECTOR_COUNT)]
     const [x, y] = map(p.x, p.z)
     sectorMarks.push({ x, y })
   }
-  previewCache = { viewBox: `0 0 ${vbW} ${vbH}`, path: `${d}Z`, startX: sx, startY: sy, sectorMarks }
-  return previewCache
+  const preview: CircuitPreview = { viewBox: `0 0 ${vbW} ${vbH}`, path: `${d}Z`, startX: sx, startY: sy, sectorMarks }
+  previewCache.set(data.layoutId, preview)
+  return preview
 }

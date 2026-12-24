@@ -230,6 +230,8 @@ export interface SceneryContext {
   brightGlowMat: THREE.MeshStandardMaterial
   wallOffset: (i: number, side: 1 | -1) => number
   terrainHeight: (x: number, z: number) => number
+  /** Sea drop distance from the venue centre along the sea direction for this layout. */
+  seaStart: number
   /** True when a point is clear of the track corridor and all no-build zones. */
   canPlace: (x: number, z: number, minTrackDistance: number, zoneMargin?: number) => boolean
   addNoTreeZone: (x: number, z: number, r: number) => void

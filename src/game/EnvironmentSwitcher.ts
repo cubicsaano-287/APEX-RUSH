@@ -1,5 +1,6 @@
 import { ENVIRONMENT_LIST, environmentUrl, rememberEnvironment } from './environments'
 import type { EnvironmentConfig } from './environments'
+import { getTrackLayout, layoutForEnvironment } from './trackData'
 
 /**
  * Pause-menu environment selector. Selecting a venue stores the choice and
@@ -27,7 +28,7 @@ export class EnvironmentSwitcher {
     const descEl = wrap.querySelector<HTMLElement>('.env-switch-desc')!
     currentEl.textContent = current.name
     currentEl.style.color = current.accentCss
-    descEl.textContent = current.description
+    descEl.textContent = `${getTrackLayout(layoutForEnvironment(current.id)).name} · ${current.description}`
     const grid = wrap.querySelector<HTMLElement>('.env-switch-grid')!
     for (const env of ENVIRONMENT_LIST) {
       const btn = document.createElement('button')
@@ -35,7 +36,7 @@ export class EnvironmentSwitcher {
       btn.className = `env-btn${env.id === current.id ? ' active' : ''}`
       btn.dataset.env = env.id
       btn.textContent = env.short
-      btn.title = `${env.name} — ${env.tagline}`
+      btn.title = `${env.name} — ${getTrackLayout(layoutForEnvironment(env.id)).name} — ${env.tagline}`
       btn.setAttribute('aria-pressed', String(env.id === current.id))
       btn.style.setProperty('--env-accent', env.accentCss)
       btn.addEventListener('click', () => {

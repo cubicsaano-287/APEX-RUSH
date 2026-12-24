@@ -1,4 +1,5 @@
 import type { VehicleDiscipline } from '../vehicles/types'
+import { VEHICLE_DEFINITIONS } from '../vehicles/definitions'
 import type { Vec3 } from './bodies/types'
 
 /** Every distinct body model in the garage. */
@@ -105,10 +106,8 @@ const MODELS: Record<string, VehicleModelSpec> = {
     accentAlt: 0x15181c,
     wheelWidth: { front: 0.265, rear: 0.325 },
     rimRatio: 0.79,
-    exhausts: [
-      [-0.15, 0.02, -2.03],
-      [0.15, 0.02, -2.03],
-    ],
+    // Imported B-tier GT model: exhaust tips are remapped to the physics footprint.
+    exhausts: [[0, -0.15, -2.23]],
     spots: SPOT_LOW,
   },
   'aurelia-rs': {
@@ -117,10 +116,8 @@ const MODELS: Record<string, VehicleModelSpec> = {
     accentAlt: 0xe9dfcc,
     wheelWidth: { front: 0.285, rear: 0.345 },
     rimRatio: 0.8,
-    exhausts: [
-      [-0.1, 0.19, -2.085],
-      [0.1, 0.19, -2.085],
-    ],
+    // Imported A-tier GT model: exhaust tips are remapped to the physics footprint.
+    exhausts: [[0, -0.26, -2.25]],
     spots: SPOT_LOW,
   },
   'sovereign-s': {
@@ -129,10 +126,8 @@ const MODELS: Record<string, VehicleModelSpec> = {
     accentAlt: 0xece5d6,
     wheelWidth: { front: 0.275, rear: 0.34 },
     rimRatio: 0.8,
-    exhausts: [
-      [-0.13, 0.02, -2.07],
-      [0.13, 0.02, -2.07],
-    ],
+    // Imported S-tier GT model: exhaust tips are remapped to the physics footprint.
+    exhausts: [[0, -0.27, -2.25]],
     spots: SPOT_LOW,
   },
   'talon-r': {
@@ -153,7 +148,8 @@ const MODELS: Record<string, VehicleModelSpec> = {
     accentAlt: 0xd9822b,
     wheelWidth: { front: 0.295, rear: 0.36 },
     rimRatio: 0.79,
-    exhausts: [[0, 0.08, -2.14]],
+    // Imported S-tier endurance model: exhaust tips are remapped to the physics footprint.
+    exhausts: [[0, -0.12, -2.13]],
     spots: [
       { x: -0.52, y: 0.3, z: 1.9, tx: -0.25, ty: -0.65, tz: 24 },
       { x: 0.52, y: 0.3, z: 1.9, tx: 0.25, ty: -0.65, tz: 24 },
@@ -164,7 +160,8 @@ const MODELS: Record<string, VehicleModelSpec> = {
     accent: 0xe9dfcc,
     accentAlt: 0x15181c,
     wheelWidth: { front: 0.255, rear: 0.31 },
-    exhausts: [[0, -0.02, -1.82]],
+    // Imported F3 model: exhaust tips are remapped to the physics footprint.
+    exhausts: [[0, -0.06, -1.61]],
     spots: SPOT_OPEN,
     suspension: true,
   },
@@ -173,7 +170,8 @@ const MODELS: Record<string, VehicleModelSpec> = {
     accent: 0x15181c,
     accentAlt: 0xe9dfcc,
     wheelWidth: { front: 0.265, rear: 0.33 },
-    exhausts: [[0, 0.0, -1.88]],
+    // Imported F2 model: exhaust tips are remapped to the physics footprint.
+    exhausts: [[0, -0.07, -2.02]],
     spots: SPOT_OPEN,
     suspension: true,
   },
@@ -182,7 +180,8 @@ const MODELS: Record<string, VehicleModelSpec> = {
     accent: 0xe9dfcc,
     accentAlt: 0xc9a24b,
     wheelWidth: { front: 0.275, rear: 0.345 },
-    exhausts: [[0, 0.06, -1.92]],
+    // Imported F1 model: exhaust tips are remapped to the physics footprint.
+    exhausts: [[0, -0.12, -1.63]],
     spots: SPOT_OPEN,
     suspension: true,
   },
@@ -199,4 +198,19 @@ export const AI_MODEL_CYCLES: Record<VehicleDiscipline, readonly string[]> = {
   GT: ['vesper-gt', 'talon-gt', 'aurelia-rs', 'sovereign-s'],
   'OPEN WHEEL': ['vortex-fw', 'apex-fw', 'apex-gp', 'apex-fw'],
   ENDURANCE: ['kestrel-enduro', 'talon-r', 'sovereign-24', 'talon-r'],
+}
+
+/**
+ * AI opponents drive cars of the same class as the player's selected car, so a
+ * D-tier driver races D-tier cars and an S-tier driver races S-tier cars. The
+ * list falls back to the same tier, then the same discipline, then the car.
+ */
+export function aiModelCycleFor(vehicleId: string): readonly string[] {
+  const def = VEHICLE_DEFINITIONS.find((v) => v.id === vehicleId)
+  if (!def) return AI_MODEL_CYCLES.GT
+  const sameClass = VEHICLE_DEFINITIONS.filter((v) => v.tier === def.tier && v.discipline === def.discipline)
+  if (sameClass.length > 0) return sameClass.map((v) => v.id)
+  const sameTier = VEHICLE_DEFINITIONS.filter((v) => v.tier === def.tier)
+  if (sameTier.length > 0) return sameTier.map((v) => v.id)
+  return AI_MODEL_CYCLES[def.discipline]
 }

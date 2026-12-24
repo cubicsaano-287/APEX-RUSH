@@ -1,21 +1,145 @@
-/** AI driver profiles and shared tuning values. */
+/** AI driver personalities, difficulty levels and shared tuning values. */
+
+/** Behavioural style of an AI driver. Personality values shape real decisions. */
+export type AIPersonality = 'balanced' | 'aggressive' | 'defensive' | 'smooth' | 'risktaker'
+
+/** Selectable AI strength. Values scale driving behaviour, not vehicle physics. */
+export type AIDifficultyId = 'beginner' | 'normal' | 'hard' | 'expert'
+
+export interface AIDifficulty {
+  id: AIDifficultyId
+  label: string
+  description: string
+  /** Fraction of the car's cornering limit the driver uses. */
+  corner: number
+  /** Fraction of the car's braking limit the driver uses. */
+  brake: number
+  /** Fraction of the car's top speed the driver uses on straights. */
+  top: number
+  /** Throttle discipline out of corners (higher = earlier and firmer throttle). */
+  exit: number
+  /** Overtaking aggression multiplier applied to the personality. */
+  attack: number
+  /** Defending multiplier applied to the personality. */
+  defence: number
+  /** Minor mistakes per minute (wide exits, early lifts, missed apexes). */
+  mistakes: number
+  /** Launch quality 0..1: slow starts for weaker levels. */
+  launch: number
+  /** Pace steadiness (1 = metronomic, lower = drifting pace). */
+  consistency: number
+  /** How much of the car's wet-weather grip loss the driver adapts for. */
+  wetAdapt: number
+}
+
+export const AI_DIFFICULTY_ORDER: readonly AIDifficultyId[] = ['beginner', 'normal', 'hard', 'expert']
+
+/**
+ * Difficulty presets. Each one changes how close a driver gets to the car's
+ * real limits: braking points, corner speed, throttle use, mistakes and race
+ * craft. Vehicle power, grip and weight are never changed.
+ */
+export const AI_DIFFICULTIES: Record<AIDifficultyId, AIDifficulty> = {
+  beginner: {
+    id: 'beginner',
+    label: 'BEGINNER',
+    description: 'Slower pace, early braking, careful corners and few overtaking moves.',
+    corner: 0.77,
+    brake: 0.77,
+    top: 0.9,
+    exit: 0.72,
+    attack: 0.55,
+    defence: 0.55,
+    mistakes: 0.9,
+    launch: 0.72,
+    consistency: 0.86,
+    wetAdapt: 0.9,
+  },
+  normal: {
+    id: 'normal',
+    label: 'NORMAL',
+    description: 'Competent racing lines, sensible corner speeds and occasional mistakes.',
+    corner: 0.845,
+    brake: 0.845,
+    top: 0.955,
+    exit: 0.85,
+    attack: 0.78,
+    defence: 0.78,
+    mistakes: 0.5,
+    launch: 0.88,
+    consistency: 0.93,
+    wetAdapt: 0.95,
+  },
+  hard: {
+    id: 'hard',
+    label: 'HARD',
+    description: 'Competitive braking, strong corners, better passing and faster laps.',
+    corner: 0.875,
+    brake: 0.88,
+    top: 0.985,
+    exit: 0.94,
+    attack: 0.92,
+    defence: 0.92,
+    mistakes: 0.2,
+    launch: 0.96,
+    consistency: 0.965,
+    wetAdapt: 1.0,
+  },
+  expert: {
+    id: 'expert',
+    label: 'EXPERT',
+    description: 'Optimised lines, late braking, hard clean racing and near-limit pace.',
+    corner: 0.975,
+    brake: 0.975,
+    top: 1.0,
+    exit: 1.0,
+    attack: 1.0,
+    defence: 1.0,
+    mistakes: 0.06,
+    launch: 1.0,
+    consistency: 0.99,
+    wetAdapt: 1.05,
+  },
+}
+
+export const DEFAULT_AI_DIFFICULTY: AIDifficultyId = 'normal'
+
+export function isAIDifficultyId(value: unknown): value is AIDifficultyId {
+  return value === 'beginner' || value === 'normal' || value === 'hard' || value === 'expert'
+}
+
+/** Resolve a difficulty preset, falling back to the default for unknown ids. */
+export function getAIDifficulty(id: string | null | undefined): AIDifficulty {
+  return AI_DIFFICULTIES[isAIDifficultyId(id) ? id : DEFAULT_AI_DIFFICULTY]
+}
 
 export interface AIProfile {
   id: string
   name: string
+  personality: AIPersonality
   /** Body paint colour (hex) and matching HUD marker colour. */
   color: number
   cssColor: string
   /** Number shown on the side roundels. */
   roundel: string
-  /** Scale applied to the base racing line (1 = full line). */
-  lineScale: number
-  /** Cornering lateral acceleration limit (m/s^2). */
-  lateralG: number
-  /** Braking deceleration used to calculate braking points (m/s^2). */
-  brakeDecel: number
-  /** Straight-line speed cap (m/s). */
-  topSpeed: number
+  /** Personal cornering aptitude relative to the difficulty baseline. */
+  cornerBias: number
+  /** Personal braking style: above 1 brakes later and harder. */
+  brakeBias: number
+  /** Personal top-speed usage on straights. */
+  topBias: number
+  /** How hard the driver attacks passes (0..1). */
+  aggression: number
+  /** How hard the driver defends a position (0..1). */
+  defend: number
+  /** Willingness to take risk: tighter passes, late lunges (0..1). */
+  risk: number
+  /** Steering and throttle smoothness (0..1). Low = busier, more impulsive. */
+  smoothness: number
+  /** How readily the driver uses nitro on clear straights (0..1). */
+  nitroSkill: number
+  /** Pace steadiness inside the selected difficulty (0..1). */
+  consistency: number
   /** Distance ahead (m) at which the driver starts to plan a pass. */
   overtakeRange: number
   /** Minimum speed advantage (m/s) needed to start a pass. */
@@ -24,114 +148,159 @@ export interface AIProfile {
   passGap: number
   /** Gap (m) kept behind a slower car that is in the way. */
   followGap: number
-  /** How strongly the driver covers the inside when challenged (0..1). */
-  defend: number
-  /** How quickly the driver commits to a pass and how tightly it follows (0..1). */
-  aggression: number
-  /** How readily the driver uses nitro on clear straights (0..1). */
-  nitroSkill: number
-  /** Optional career-only steadiness (0..1). Undefined keeps the original endless-drive pace. */
-  consistency?: number
+  /** Optional Career Mode balance overlay. Replaces the difficulty baseline. */
+  career?: {
+    corner: number
+    brake: number
+    top: number
+    exit: number
+    attack: number
+    defence: number
+    nitro: number
+    consistency: number
+    mistakes: number
+  }
 }
 
+/**
+ * Five driver personalities. The pace biases are small: the difficulty sets
+ * the overall limit and the personality changes how the driver uses it.
+ */
 export const AI_PROFILES: readonly AIProfile[] = [
   {
     id: 'balanced',
     name: 'BALANCED',
+    personality: 'balanced',
     color: 0x2764a8,
     cssColor: '#5aa9ff',
     roundel: '21',
-    lineScale: 0.97,
-    lateralG: 7.2,
-    brakeDecel: 9.8,
-    topSpeed: 35.5,
-    overtakeRange: 15,
-    overtakeClosing: 0.4,
+    cornerBias: 1.0,
+    brakeBias: 1.0,
+    topBias: 1.0,
+    aggression: 0.5,
+    defend: 0.5,
+    risk: 0.4,
+    smoothness: 0.8,
+    nitroSkill: 0.6,
+    consistency: 0.95,
+    overtakeRange: 22,
+    overtakeClosing: 0.35,
     passGap: 2.6,
-    followGap: 6.0,
-    defend: 0.35,
-    aggression: 0.4,
-    nitroSkill: 0.55,
+    followGap: 5.0,
   },
   {
     id: 'aggressive',
     name: 'AGGRESSIVE',
+    personality: 'aggressive',
     color: 0xb5322a,
     cssColor: '#ff5a45',
     roundel: '44',
-    lineScale: 1.00,
-    lateralG: 7.5,
-    brakeDecel: 10.2,
-    topSpeed: 37.0,
-    overtakeRange: 23,
-    overtakeClosing: 0.2,
-    passGap: 2.7,
-    followGap: 5.4,
-    defend: 0.15,
-    aggression: 0.9,
+    cornerBias: 1.0,
+    brakeBias: 1.03,
+    topBias: 1.0,
+    aggression: 0.95,
+    defend: 0.35,
+    risk: 0.75,
+    smoothness: 0.55,
     nitroSkill: 0.9,
+    consistency: 0.9,
+    overtakeRange: 30,
+    overtakeClosing: 0.15,
+    passGap: 2.65,
+    followGap: 4.4,
   },
   {
     id: 'defensive',
     name: 'DEFENSIVE',
+    personality: 'defensive',
     color: 0xcfd6dc,
     cssColor: '#eef2f6',
     roundel: '08',
-    lineScale: 0.90,
-    lateralG: 6.2,
-    brakeDecel: 9.2,
-    topSpeed: 34.0,
-    overtakeRange: 10,
-    overtakeClosing: 0.8,
-    passGap: 2.5,
-    followGap: 6.3,
+    cornerBias: 0.985,
+    brakeBias: 0.97,
+    topBias: 0.995,
+    aggression: 0.22,
     defend: 1.0,
-    aggression: 0.25,
-    nitroSkill: 0.2,
+    risk: 0.2,
+    smoothness: 0.85,
+    nitroSkill: 0.3,
+    consistency: 0.97,
+    overtakeRange: 14,
+    overtakeClosing: 0.7,
+    passGap: 2.55,
+    followGap: 5.4,
+  },
+  {
+    id: 'smooth',
+    name: 'SMOOTH',
+    personality: 'smooth',
+    color: 0x1c8f7a,
+    cssColor: '#4fe0c0',
+    roundel: '33',
+    cornerBias: 1.005,
+    brakeBias: 1.0,
+    topBias: 1.0,
+    aggression: 0.4,
+    defend: 0.45,
+    risk: 0.3,
+    smoothness: 0.98,
+    nitroSkill: 0.65,
+    consistency: 0.99,
+    overtakeRange: 20,
+    overtakeClosing: 0.45,
+    passGap: 2.6,
+    followGap: 5.0,
   },
   {
     id: 'skilled',
-    name: 'SKILLED',
+    name: 'RISK-TAKER',
+    personality: 'risktaker',
     color: 0x6a3fa8,
     cssColor: '#b57cff',
     roundel: '77',
-    lineScale: 1.04,
-    lateralG: 8.4,
-    brakeDecel: 11.2,
-    topSpeed: 38.5,
-    overtakeRange: 17,
-    overtakeClosing: 0.35,
-    passGap: 2.65,
-    followGap: 5.8,
-    defend: 0.55,
-    aggression: 0.5,
+    cornerBias: 1.02,
+    brakeBias: 1.02,
+    topBias: 1.0,
+    aggression: 0.85,
+    defend: 0.45,
+    risk: 0.95,
+    smoothness: 0.62,
     nitroSkill: 0.8,
+    consistency: 0.88,
+    overtakeRange: 26,
+    overtakeClosing: 0.25,
+    passGap: 2.55,
+    followGap: 4.7,
   },
 ]
+
+/** Career Mode rivals keep the four named championship drivers. */
+export const CAREER_AI_PROFILE_IDS: readonly string[] = ['balanced', 'aggressive', 'defensive', 'skilled']
 
 export const AI_TUNING = {
   /** Grid layout copied from the painted start slots (see Track.ts). */
   gridFirstIndexBack: 5,
   gridSampleGap: 5,
   gridLateral: 2.35,
-  /** Largest lateral offset (m) from the centerline that a driver will target. */
-  maxLateral: 3.9,
-  /** Look-ahead distance = base + speed * perSpeed, clamped (meters). */
-  lookBase: 6.0,
-  lookPerSpeed: 0.40,
-  lookMin: 6.0,
-  lookMax: 20.0,
+  /** Look-ahead distance along the line = base + speed * perSpeed (m). */
+  lookBase: 9.0,
+  lookPerSpeed: 0.36,
+  lookMin: 8.4,
+  lookMax: 22.0,
+  /** Pure-pursuit steering gain (higher = tighter tracking). */
+  steerGain: 1.8,
   /** Rate (1/s) at which the traffic offset returns to the racing line. */
-  trafficReturnRate: 2.6,
+  trafficReturnRate: 3.2,
   /** Rate (1/s) at which an overtake or avoidance move builds. */
-  trafficMoveRate: 6.5,
+  trafficMoveRate: 7.5,
   /** Minimum lateral clearance (m) treated as safe between two cars. */
   lateralClearance: 2.25,
   /** Time (s) a pass side stays committed after the condition ends. */
-  passCommitTime: 1.1,
+  passCommitTime: 1.2,
   /** Time (s) cars hold their grid lane after the start before merging to the racing line. */
-  launchHoldTime: 3.4,
+  launchHoldTime: 2.2,
   /** Extra outward offset (m) used while holding the grid lane at the start. */
   launchOffset: 0.24,
+  /** Reach of the soft speed cap that keeps a chasing car from hitting a slower car. */
+  followBrakeFactor: 0.72,
 } as const
-

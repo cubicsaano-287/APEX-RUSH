@@ -3,7 +3,7 @@ import { clamp, seededRandom } from '../utils'
 import type { ClimateFrame } from '../weather/types'
 import { createSignTexture } from '../textures'
 import type { SceneryContext } from './types'
-import { TUNNEL_LENGTH, TUNNEL_SITES } from './tunnels'
+import { TUNNEL_LENGTH } from './tunnels'
 import {
   createFacadeTextures,
   createNeonAtlas,
@@ -218,7 +218,7 @@ export function buildIslands(ctx: SceneryContext, rng: Rng): void {
   const dummy = new THREE.Object3D()
   const color = new THREE.Color()
   for (let i = 0; i < count; i++) {
-    const along = sea.start + 90 + rng() * 360
+    const along = ctx.seaStart + 90 + rng() * 360
     const side = (rng() - 0.5) * 520
     const x = c.x + dir.x * along + perp.x * side
     const z = c.z + dir.y * along + perp.y * side
@@ -249,7 +249,7 @@ export function buildBoats(ctx: SceneryContext, rng: Rng): void {
   let attempts = 0
   while (spots.length < count && attempts < 80) {
     attempts++
-    const along = sea.start + 40 + rng() * 340
+    const along = ctx.seaStart + 40 + rng() * 340
     const side = (rng() - 0.5) * 480
     const x = c.x + dir.x * along + perp.x * side
     const z = c.z + dir.y * along + perp.y * side
@@ -316,7 +316,7 @@ export function buildLighthouse(ctx: SceneryContext, rng: Rng): void {
   const perp = new THREE.Vector2(-dir.y, dir.x)
   let found: Point2 | null = null
   for (let i = 0; i < 40 && !found; i++) {
-    const along = sea.start - 26 + rng() * 30
+    const along = ctx.seaStart - 26 + rng() * 30
     const side = (rng() - 0.5) * 380
     const x = c.x + dir.x * along + perp.x * side
     const z = c.z + dir.y * along + perp.y * side
@@ -394,7 +394,7 @@ export function buildTrees(ctx: SceneryContext, rng: Rng, o: TreeOptions): void 
     if (!onLand(ctx, x, z)) return false
     if (sea && margin > 0) {
       const s = (x - seaCx) * seaDx + (z - seaCz) * seaDz
-      if (s > sea.start - margin) return false
+      if (s > ctx.seaStart - margin) return false
     }
     return true
   }
@@ -1008,7 +1008,7 @@ export function buildCoastCliffs(ctx: SceneryContext, rng: Rng): void {
   while (placements.length < 48 && attempts < 400) {
     attempts++
     const side = (rng() - 0.5) * 620
-    const along = sea.start - 5 + rng() * 22
+    const along = ctx.seaStart - 5 + rng() * 22
     const x = c.x + dir.x * along + perp.x * side
     const z = c.z + dir.y * along + perp.y * side
     if (!ctx.canPlace(x, z, 34, 5)) continue
@@ -1028,7 +1028,7 @@ export function buildCoastCliffs(ctx: SceneryContext, rng: Rng): void {
   // Broad sea stacks standing in open water.
   for (let i = 0; i < 8; i++) {
     const side = (rng() - 0.5) * 420
-    const along = sea.start + 36 + rng() * 150
+    const along = ctx.seaStart + 36 + rng() * 150
     const x = c.x + dir.x * along + perp.x * side
     const z = c.z + dir.y * along + perp.y * side
     const w = 5 + rng() * 6
@@ -1325,9 +1325,12 @@ export function buildCity(
 
 /** Stone portal gateways with short lit tunnel sections for the mountain pass. */
 export function buildTunnels(ctx: SceneryContext): void {
-  const sites = TUNNEL_SITES.slice(0, ctx.env.scenery.tunnels)
-  if (sites.length === 0) return
   const { data, anisotropy, env } = ctx
+  const sites = data.tunnelIndices.slice(0, env.scenery.tunnels).map((idx) => ({
+    idx,
+    label: `TUNNEL • SECTOR ${String(Math.floor((idx / data.count) * 12) + 1).padStart(2, '0')}`,
+  }))
+  if (sites.length === 0) return
   const rockTex = createRockTexture(anisotropy)
   rockTex.repeat.set(2, 2)
   const stone = new THREE.MeshStandardMaterial({

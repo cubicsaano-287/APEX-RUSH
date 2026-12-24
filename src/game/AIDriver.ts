@@ -1,11 +1,18 @@
 import * as THREE from 'three'
 import { CAR, NITRO } from './config'
-import { AI_TUNING, type AIProfile } from './aiConfig'
+import {
+  AI_TUNING,
+  DEFAULT_AI_DIFFICULTY,
+  getAIDifficulty,
+  type AIDifficulty,
+  type AIProfile,
+} from './aiConfig'
 import { NitroSystem } from './NitroSystem'
 import { RaceLine } from './RaceLine'
 import type { Input } from './Input'
 import type { TrackData } from './trackData'
 import type { Vehicle } from './Vehicle'
+import type { EffectiveVehicleTuning } from './vehicles/types'
 import { clamp, lerp, smooth } from './utils'
 
 /** Snapshot of another car on track, used for passes, defence and avoidance. */
@@ -36,6 +43,52 @@ interface NearbyCar extends RivalSnapshot {
   raceGap: number
 }
 
+/** Real handling limits of the car an AI is driving, taken from its tuning. */
+export interface AIVehicleCapability {
+  /** Top speed the car can reach on a straight (m/s). */
+  topSpeed: number
+  /** Usable dry cornering acceleration of an untuned Kestrel (m/s^2). */
+  cornerG: number
+  /** Usable dry braking deceleration (m/s^2). */
+  brakeDecel: number
+  /** Low-speed engine acceleration (m/s^2). */
+  accel0: number
+  /** Optional steering-ceiling cap (0 = off: tyre grip and the yaw controller set the pace). */
+  yawFactor: number
+}
+
+/**
+ * Measured limits of the base Kestrel with the stock physics. Every other car
+ * scales these by its own tuning, so AI pace follows the real vehicle class.
+ */
+const BASE_LIMITS = {
+  cornerG: 21.2,
+  brakeDecel: 16.9,
+}
+
+/** Resolve the AI-relevant limits from the vehicle's real tuning. */
+export function aiCapabilityFor(t: EffectiveVehicleTuning): AIVehicleCapability {
+  return {
+    topSpeed: CAR.maxSpeed * t.topSpeedMul,
+    cornerG: BASE_LIMITS.cornerG * t.gripMul * (0.92 + 0.08 * t.steerMul),
+    brakeDecel: BASE_LIMITS.brakeDecel * t.brakeForceMul,
+    accel0: (2 * CAR.maxEngineForce * t.engineForceMul * t.driveMul) / Math.max(400, t.massKg),
+    yawFactor: 0,
+  }
+}
+
+/** Deterministic pseudo-random generator so AI mistakes repeat in tests. */
+function makeRandom(seed: number): () => number {
+  let a = seed >>> 0
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0
+    let t = a
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
 const angleWrap = (a: number): number => {
   while (a > Math.PI) a -= Math.PI * 2
   while (a < -Math.PI) a += Math.PI * 2
@@ -43,16 +96,19 @@ const angleWrap = (a: number): number => {
 }
 
 /**
- * AI driver for one Vehicle. It follows the precomputed racing line with pure
- * pursuit steering, brakes for corners from its speed profile, and shifts its
- * line to pass, defend or avoid other cars. The vehicle physics are unchanged;
- * this class only produces throttle, brake and steering inputs.
+ * AI driver for one Vehicle. It follows the circuit's minimum-curvature racing
+ * line with pure-pursuit steering, brakes for corners from a speed profile
+ * built from the car's real tuning and the driver's difficulty/personality,
+ * and shifts its line to pass, defend or avoid other cars. The vehicle physics
+ * are unchanged; this class only produces throttle, brake and steering inputs.
  */
 export class AIDriver {
   readonly vehicle: Vehicle
   readonly profile: AIProfile
-  readonly speedProfile: Float32Array
-  readonly nitro = new NitroSystem()
+  readonly difficulty: AIDifficulty
+  readonly capability: AIVehicleCapability
+  readonly nitro: NitroSystem
+  speedProfile: Float32Array
 
   mode: AIDriveMode = 'countdown'
   overtaking = false
@@ -64,11 +120,30 @@ export class AIDriver {
   gapAhead = Infinity
   recovered = false
 
+  // Effective driver behaviour after difficulty, personality and weather.
+  private cornerFactor: number
+  private brakeFactor: number
+  private topFactor: number
+  private exitSkill: number
+  private aggression: number
+  private defendSkill: number
+  private risk: number
+  private smoothness: number
+  private nitroSkill: number
+  private consistency: number
+  private mistakeRate: number
+  private wetAdapt: number
+  private launchSkill: number
+
   private readonly controls: Controls = { throttle: 0, brake: 0, steer: 0, handbrake: false }
+  private readonly raceLine: RaceLine
   private trafficOffset = 0
   private passSide = 0
   private passTimer = 0
   private passTargetId = ''
+  private readonly lookBase: number
+  private readonly lookPerSpeed: number
+  private readonly steerGain: number
   private launchTimer = 0
   private launchLateral = 0
   private launchSet = false
@@ -77,21 +152,92 @@ export class AIDriver {
   private reverseAttempts = 0
   private stuckTimer = 0
   private lastSteer = 0
+  private lastThrottle = 0
   private nitroCooldown = 0
-  private readonly consistency: number
   private readonly pacePhase: number
   private clock = 0
   private nitroWasActive = false
   private wetGripLoss = 0
+  private wetBuiltLoss = 0
+  /** Remaining time of a small pace mistake (early lift / wide exit). */
+  private mistakeTimer = 0
+  private mistakeCooldown = 4
+  private mistakeLift = 0
+  private readonly rand: () => number
   private readonly target = new THREE.Vector3()
 
-  constructor(vehicle: Vehicle, profile: AIProfile, raceLine: RaceLine) {
+  constructor(
+    vehicle: Vehicle,
+    profile: AIProfile,
+    raceLine: RaceLine,
+    difficultyId: string = DEFAULT_AI_DIFFICULTY,
+  ) {
     this.vehicle = vehicle
     this.profile = profile
-    this.speedProfile = raceLine.buildSpeedProfile(profile.lateralG, profile.brakeDecel, profile.topSpeed, profile.lineScale)
-    // Career Mode can set a consistency value. Endless Drive leaves it unset (1 = steady).
-    this.consistency = profile.consistency ?? 1
+    this.raceLine = raceLine
+    const difficulty = getAIDifficulty(difficultyId)
+    this.difficulty = difficulty
+    this.capability = aiCapabilityFor(vehicle.tuning)
+    // Endless Drive uses the selected difficulty. Career races carry their own
+    // balance overlay (tier based) that replaces the difficulty baselines.
+    const c = profile.career
+    const baseCorner = c ? c.corner : difficulty.corner
+    const baseBrake = c ? c.brake : difficulty.brake
+    const baseTop = c ? c.top : difficulty.top
+    const baseExit = c ? c.exit : difficulty.exit
+    const baseAttack = c ? c.attack : difficulty.attack
+    const baseDefence = c ? c.defence : difficulty.defence
+    const baseConsistency = c ? c.consistency : difficulty.consistency
+    const baseMistakes = c ? c.mistakes : difficulty.mistakes
+    this.cornerFactor = clamp(baseCorner * profile.cornerBias, 0.4, 1.0)
+    this.brakeFactor = clamp(baseBrake * profile.brakeBias, 0.4, 1.0)
+    this.topFactor = clamp(baseTop * profile.topBias, 0.5, 1.0)
+    this.exitSkill = clamp(baseExit, 0.3, 1)
+    this.aggression = clamp(baseAttack * profile.aggression, 0, 1)
+    this.defendSkill = clamp(baseDefence * profile.defend, 0, 1)
+    this.risk = clamp(profile.risk * (0.65 + 0.35 * baseAttack), 0, 1)
+    this.smoothness = clamp(profile.smoothness, 0.2, 1)
+    this.nitroSkill = c ? clamp(profile.nitroSkill * c.nitro, 0, 1) : profile.nitroSkill
+    this.consistency = clamp(baseConsistency * profile.consistency, 0, 1)
+    this.mistakeRate = baseMistakes * (0.75 + 0.5 * (1 - this.smoothness))
+    this.wetAdapt = difficulty.wetAdapt
+    this.launchSkill = difficulty.launch
+    // Smooth drivers look further ahead and steer less sharply (precise, calm
+    // inputs); busier drivers react later and use more lock.
+    this.lookBase = AI_TUNING.lookBase * (0.94 + 0.1 * this.smoothness)
+    this.lookPerSpeed = AI_TUNING.lookPerSpeed
+    this.steerGain = AI_TUNING.steerGain * (1.12 - 0.14 * this.smoothness)
+    this.nitro = new NitroSystem(vehicle.tuning.nitroCapacityMul, vehicle.tuning.nitroRegenMul)
+    this.speedProfile = raceLine.buildSpeedProfile(1, 1, 1)
+    this.rebuildSpeedProfile()
     this.pacePhase = [...profile.id].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) * 0.37
+    this.rand = makeRandom([...profile.id].reduce((s, ch) => s * 31 + ch.charCodeAt(0), 7))
+  }
+
+  /** Rebuild the target-speed curve from the car limits, driver and weather. */
+  private rebuildSpeedProfile(): void {
+    const cap = this.capability
+    const wet = clamp(this.wetGripLoss, 0, 0.35)
+    const wetAdapt = this.wetAdapt
+    // In rain the driver uses less grip and brakes earlier. Lower wetAdapt
+    // means the driver over-estimates the grip left and has to catch slides.
+    const cornerWet = 1 - clamp(wet * 1.32 * wetAdapt, 0, 0.5)
+    const brakeWet = 1 - clamp(wet * 0.9 * wetAdapt, 0, 0.45)
+    const topWet = 1 - clamp(wet * 0.22, 0, 0.08)
+    const cornerG = cap.cornerG * this.cornerFactor * cornerWet
+    const brake = cap.brakeDecel * this.brakeFactor * brakeWet
+    const top = cap.topSpeed * this.topFactor * topWet
+    this.speedProfile = this.raceLine.buildSpeedProfile(
+      cornerG,
+      brake,
+      top,
+      1,
+      cap.yawFactor,
+      CAR.maxSpeed,
+      CAR.maxYawRateLow,
+      CAR.maxYawRateHigh,
+    )
+    this.wetBuiltLoss = wet
   }
 
   /** Clear transient driving and traffic states. */
@@ -112,6 +258,7 @@ export class AIDriver {
     this.defending = false
     this.mode = 'race'
     this.recovered = false
+    this.mistakeTimer = 0
   }
 
   consumeRecovered(): boolean {
@@ -157,6 +304,7 @@ export class AIDriver {
     gripLoss = 0,
   ): void {
     this.wetGripLoss = gripLoss
+    if (Math.abs(gripLoss - this.wetBuiltLoss) > 0.025) this.rebuildSpeedProfile()
     const v = this.vehicle
     const c = this.controls
     c.handbrake = false
@@ -181,6 +329,8 @@ export class AIDriver {
       this.stuckTimer = 0
       this.reverseAttempts = 0
       this.lastSteer = 0
+      this.lastThrottle = 0
+      this.mistakeTimer = 0
       this.applyControls(dt, true)
       return
     }
@@ -203,12 +353,16 @@ export class AIDriver {
       this.launchSet = true
     }
     if (this.launchTimer < 10) this.launchTimer += dt
-    const launching = this.launchTimer < AI_TUNING.launchHoldTime
+    // Weaker drivers hold the grid lane a little longer and get going slower.
+    const launchHold = AI_TUNING.launchHoldTime * (1.45 - 0.45 * this.launchSkill)
+    const launching = this.launchTimer < launchHold
 
     const ratio = clamp(speed / CAR.maxSpeed, 0, 1)
     const yawBase = Math.max(0.25, lerp(CAR.yawRateLow, CAR.yawRateHigh, ratio))
-    const profile = this.profile
-    const maxLat = AI_TUNING.maxLateral
+    const wet = clamp(this.wetGripLoss, 0, 0.35)
+    // Usable road width. The line leaves a safety margin to the road edge;
+    // passes may use the remaining width up to a safe distance from barriers.
+    const maxLat = Math.max(1.4, Math.min(raceLine.limit + 0.4, data.halfWidth - 1.3))
 
     if (this.passTimer > 0) this.passTimer = Math.max(0, this.passTimer - dt)
 
@@ -233,8 +387,8 @@ export class AIDriver {
       this.applyControls(dt, false)
       return
     }
-    if (this.stuckTimer > 1.1) {
-      if (this.reverseAttempts >= 2 || this.stuckTimer > 3.2) {
+    if (this.stuckTimer > 0.95) {
+      if (this.reverseAttempts >= 2 || this.stuckTimer > 3.0) {
         v.recover(data)
         this.resetState()
         this.recovered = true
@@ -255,11 +409,19 @@ export class AIDriver {
     }
 
     // ------------------------------------------------------------------ traffic
-    const lookDist = clamp(AI_TUNING.lookBase + speed * AI_TUNING.lookPerSpeed, AI_TUNING.lookMin, AI_TUNING.lookMax)
+    // Shorten the look-ahead in tight corners so the car turns in earlier and
+    // holds the line on narrow circuits, while keeping a long view on straights.
+    const cornerTight = clamp(
+      Math.max(Math.abs(raceLine.curvatureAt(sIdx + 10 / stepM)), Math.abs(raceLine.curvatureAt(sIdx))) * 26,
+      0,
+      1,
+    )
+    const lookDist =
+      clamp(this.lookBase + speed * this.lookPerSpeed, AI_TUNING.lookMin, AI_TUNING.lookMax) *
+      (1 - 0.38 * cornerTight)
     const lookIdx = sIdx + lookDist / stepM
-    const lineScale = profile.lineScale
-    const baseLineHere = raceLine.offsetAt(sIdx) * lineScale
-    const baseLineLook = clamp(raceLine.offsetAt(lookIdx) * lineScale, -maxLat, maxLat)
+    const baseLineHere = raceLine.offsetAt(sIdx)
+    const baseLineLook = clamp(raceLine.offsetAt(lookIdx), -maxLat, maxLat)
 
     const nearby: NearbyCar[] = []
     for (const r of rivals) {
@@ -283,7 +445,10 @@ export class AIDriver {
       -maxLat,
       maxLat,
     )
-    const laneClear = AI_TUNING.lateralClearance + 0.25
+    const laneClear = AI_TUNING.lateralClearance + 0.15
+    // Wet roads make drivers more careful with overtakes and defending.
+    const attackNow = clamp(this.aggression * (1 - wet * 1.5), 0, 1)
+    const defendNowSkill = clamp(this.defendSkill * (1 - wet * 0.6), 0, 1)
 
     // Find the nearest car ahead that conflicts with our lane. Only one lead is
     // handled at a time: pass it if there is room, otherwise follow behind it.
@@ -292,7 +457,7 @@ export class AIDriver {
       const planLat = clamp(baseLineLook + this.trafficOffset, -maxLat, maxLat)
       for (const r of nearby) {
         if (r.gap <= 0.3) continue
-        const closeNow = Math.abs(myLat - r.lateral) < laneClear && r.gap < 9.0
+        const closeNow = Math.abs(myLat - r.lateral) < laneClear && r.gap < 8.0
         const planConflict =
           Math.abs(planLat - r.lateral) < laneClear || Math.abs(baseLineLook - r.lateral) < laneClear
         if (planConflict || closeNow) {
@@ -307,23 +472,26 @@ export class AIDriver {
       const closing = speed - leadCar.forwardSpeed
       const isSlow = leadCar.forwardSpeed < 2.0
       const closingPos = Math.max(0, closing)
-      const slowHorizon = Math.min(122, 24 + (closingPos * closingPos) / (2 * profile.brakeDecel * 0.8))
+      // Less willing drivers wait longer before pulling out to pass.
+      const closingNeed = Math.max(0.6, this.profile.overtakeClosing * (1.25 - 0.5 * attackNow))
+      // Risk-takers start planning passes from further back and commit to tighter gaps.
+      const rangeNow = this.profile.overtakeRange * (0.75 + 0.35 * attackNow) + this.risk * 8
+      const slowHorizon = Math.min(122, 24 + (closingPos * closingPos) / (2 * this.capability.brakeDecel * 0.7))
       const mustPass = isSlow
         ? leadCar.gap < slowHorizon
-        : (closing > Math.max(0.8, profile.overtakeClosing) &&
-            leadCar.gap < profile.overtakeRange + closingPos * 0.8) ||
+        : (closing > closingNeed && leadCar.gap < rangeNow + closingPos * 0.8) ||
           (leadCar.gap < 7 && closing > 0.3)
 
       if (mustPass) {
-        const sep = Math.max(profile.passGap + 0.15, 2.65)
-        const kAhead = raceLine.curvatureAt(sIdx + 18 / stepM)
+        const sep = Math.max(this.profile.passGap + 0.12 - 0.14 * this.risk, 2.45)
+        const kAhead = raceLine.curvatureAt(sIdx + 20 / stepM)
         const myOffset = myLat - leadCar.lateral
         const sameSide = Math.abs(myOffset) > 0.8 ? Math.sign(myOffset) : 0
         let bestSide = 0
         let bestScore = Infinity
         for (const side of [-1, 1] as const) {
-          const lat = clamp(leadCar.lateral + side * sep, -maxLat + 0.1, maxLat - 0.1)
-          if (Math.abs(lat - leadCar.lateral) < 2.35) continue
+          const lat = clamp(leadCar.lateral + side * sep, -maxLat + 0.05, maxLat - 0.05)
+          if (Math.abs(lat - leadCar.lateral) < 2.2) continue
           // Do not cut across a stopped car's lane at the last moment.
           if (isSlow && sameSide !== 0 && side !== sameSide && leadCar.gap < 42) continue
           let blocked = false
@@ -335,10 +503,10 @@ export class AIDriver {
             // hit before the pass finishes, so treat that side as blocked too.
             const aheadHazard =
               other.gap > leadCar.gap &&
-              other.gap < leadCar.gap + 65 &&
+              other.gap < leadCar.gap + 60 &&
               other.forwardSpeed < speed - 1.0
             if (!alongsideUs && !nearLead && !aheadHazard) continue
-            if (Math.abs(other.lateral - lat) < AI_TUNING.lateralClearance + 0.25) {
+            if (Math.abs(other.lateral - lat) < AI_TUNING.lateralClearance) {
               blocked = true
               break
             }
@@ -347,7 +515,8 @@ export class AIDriver {
           let score = Math.abs(lat - baseLineLook) * 0.25 + Math.abs(lat - myLat) * 0.5
           if (this.passTargetId === leadCar.id && this.passSide === side) score -= 0.7
           if (isSlow && sameSide !== 0 && side === sameSide) score -= 0.6
-          if (profile.aggression > 0.6 && Math.abs(kAhead) > 0.01 && side === Math.sign(kAhead)) {
+          // Aggressive drivers prefer the inside when a corner is coming.
+          if (attackNow > 0.6 && Math.abs(kAhead) > 0.008 && side === Math.sign(kAhead)) {
             score -= 0.35
           }
           if (score < bestScore) {
@@ -356,7 +525,7 @@ export class AIDriver {
           }
         }
         if (bestSide !== 0) {
-          const passLat = clamp(leadCar.lateral + bestSide * sep, -maxLat + 0.1, maxLat - 0.1)
+          const passLat = clamp(leadCar.lateral + bestSide * sep, -maxLat + 0.05, maxLat - 0.05)
           targetExtra = passLat - baseLineLook
           overtakeNow = true
           this.passTargetId = leadCar.id
@@ -370,7 +539,9 @@ export class AIDriver {
       }
       if (!overtakeNow) {
         this.passTargetId = leadCar.id
-        if (leadCar.gap < 40) {
+        // Keep a normal following gap; better drivers sit closer before a pass.
+        const holdGap = 32 + 22 * attackNow
+        if (leadCar.gap < holdGap) {
           // No room to pass: stay in the lead car's lane behind it instead of
           // cutting back to the racing line through slower traffic ahead.
           targetExtra = clamp(leadCar.lateral, -maxLat, maxLat) - baseLineLook
@@ -399,15 +570,17 @@ export class AIDriver {
       const currentlyClear = latDiffNow >= AI_TUNING.lateralClearance * 0.9
       if (currentlyClear && latDiffPlan >= clearance) continue
       const closing = Math.max(0, speed - r.forwardSpeed)
-      const minGap = 5.0
+      const minGap = 4.2
       const room = Math.max(0, r.gap - minGap)
-      let cap = r.forwardSpeed + Math.sqrt(2 * profile.brakeDecel * 0.65 * room)
-      if (passingThis && r.gap > 6.0) cap = Math.max(cap, r.forwardSpeed + 4.6)
+      const brakeCap = this.capability.brakeDecel * this.brakeFactor
+      let cap = r.forwardSpeed + Math.sqrt(2 * brakeCap * AI_TUNING.followBrakeFactor * room)
+      if (passingThis && r.gap > 5.5) cap = Math.max(cap, r.forwardSpeed + 4.8)
       else if (!passingThis) {
-        const margin = profile.followGap + closing * 0.45
-        if (r.gap < margin) cap = Math.min(cap, r.forwardSpeed - (margin - r.gap) * 0.8)
+        const follow = this.profile.followGap - 0.8 * attackNow
+        const margin = follow + closing * 0.32
+        if (r.gap < margin) cap = Math.min(cap, r.forwardSpeed - (margin - r.gap) * 1.1)
       }
-      if (r.gap < 4.8) cap = Math.min(cap, Math.max(0, r.forwardSpeed - (4.8 - r.gap) * 5.0))
+      if (r.gap < 4.2) cap = Math.min(cap, Math.max(0, r.forwardSpeed - (4.2 - r.gap) * 5.5))
       speedCap = Math.min(speedCap, cap)
     }
 
@@ -418,20 +591,20 @@ export class AIDriver {
     const plannedLatBeforeAvoid = plannedLatForSafety
     let closestAlongside: NearbyCar | null = null
     for (const r of nearby) {
-      if (Math.abs(r.gap) >= 5.0) continue
-      const planClose = Math.abs(plannedLatBeforeAvoid - r.lateral) < AI_TUNING.lateralClearance + 0.3
-      const actualDanger = Math.abs(myLat - r.lateral) < AI_TUNING.lateralClearance + 0.1 && Math.abs(r.gap) < 3.6
+      if (Math.abs(r.gap) >= 4.8) continue
+      const planClose = Math.abs(plannedLatBeforeAvoid - r.lateral) < AI_TUNING.lateralClearance + 0.25
+      const actualDanger = Math.abs(myLat - r.lateral) < AI_TUNING.lateralClearance + 0.05 && Math.abs(r.gap) < 3.6
       if (!planClose && !actualDanger) continue
       if (!closestAlongside || Math.abs(r.gap) < Math.abs(closestAlongside.gap)) closestAlongside = r
     }
     if (closestAlongside) {
       const r = closestAlongside
-      if (Math.abs(plannedLatBeforeAvoid - r.lateral) < AI_TUNING.lateralClearance + 0.3) {
+      if (Math.abs(plannedLatBeforeAvoid - r.lateral) < AI_TUNING.lateralClearance + 0.25) {
         const latDiff = myLat - r.lateral
         // If two cars are level, the one behind yields and the one ahead holds.
         const side = Math.abs(latDiff) > 0.08 ? Math.sign(latDiff) : r.gap > 0 ? -1 : 1
-        const sepLat = clamp(r.lateral + side * 2.65, -maxLat + 0.1, maxLat - 0.1)
-        if (Math.abs(sepLat - r.lateral) >= 2.2) {
+        const sepLat = clamp(r.lateral + side * 2.6, -maxLat + 0.05, maxLat - 0.05)
+        if (Math.abs(sepLat - r.lateral) >= 2.15) {
           targetExtra = sepLat - baseLineLook
           avoidNow = true
         } else {
@@ -449,24 +622,24 @@ export class AIDriver {
     }
 
     // Defend: when a car is close behind, cover the inside of the next corner.
-    if (!launching && !blockLead && !overtakeNow && !avoidNow && !yieldNow && profile.defend > 0) {
+    if (!launching && !blockLead && !overtakeNow && !avoidNow && !yieldNow && defendNowSkill > 0.05) {
       let challenger: NearbyCar | null = null
       for (const r of nearby) {
         const gapBehind = -r.gap
-        if (gapBehind < 0.8 || gapBehind > 18) continue
+        if (gapBehind < 0.8 || gapBehind > 20) continue
         // Do not fight a car that is a lap ahead or a lap down.
         if (Math.abs(r.raceGap) > 40) continue
         const closing = r.forwardSpeed - speed
-        if (closing > 0.25 || gapBehind < 7) {
+        if (closing > 0.25 || gapBehind < 7 + 3 * defendNowSkill) {
           if (!challenger || gapBehind < -challenger.gap) challenger = r
         }
       }
       if (challenger) {
-        const kAhead = raceLine.curvatureAt(sIdx + 18 / stepM)
-        if (Math.abs(kAhead) > 0.008) {
+        const kAhead = raceLine.curvatureAt(sIdx + 22 / stepM)
+        if (Math.abs(kAhead) > 0.006) {
           const inside = Math.sign(kAhead)
-          const shift = clamp(inside * profile.defend * 1.15, -1.2, 1.2)
-          const wantedLat = clamp(baseLineHere + shift, -maxLat + 0.1, maxLat - 0.1)
+          const shift = clamp(inside * defendNowSkill * 1.5, -1.8, 1.8)
+          const wantedLat = clamp(baseLineHere + shift, -maxLat + 0.05, maxLat - 0.05)
           const blocked = nearby.some(
             (r) =>
               Math.abs(r.progress - myProgress) < 4.6 &&
@@ -513,74 +686,115 @@ export class AIDriver {
     this.mode = overtakeNow ? 'overtake' : defendNow ? 'defend' : avoidNow ? 'avoid' : 'race'
 
     // ---------------------------------------------------------------- steering
-    // Pure pursuit to the racing line (plus any traffic offset) with an exact
-    // yaw-rate gain for this car's steering response.
+    // Pure pursuit to the racing line (plus any traffic offset) with a yaw-rate
+    // gain matched to this car's steering response.
     const target = raceLine.pointAtOffset(lookIdx, targetLat, this.target)
     const tx = target.x - v.position.x
     const tz = target.z - v.position.z
     const lookActual = Math.max(Math.hypot(tx, tz), 3)
     const desiredYaw = Math.atan2(tx, tz)
     const err = angleWrap(desiredYaw - v.yawAngle)
-    let steer = clamp((2 * Math.max(speed, 2) * Math.sin(err) * 1.3) / (lookActual * yawBase), -1, 1)
-    if (Math.abs(myLat) > 4.8) {
+    let steer = clamp(
+      (2 * Math.max(speed, 2) * Math.sin(err) * this.steerGain) / (lookActual * yawBase),
+      -1,
+      1,
+    )
+    if (Math.abs(myLat) > data.halfWidth - 1.6) {
       // Barrier guard: if pushed wide, add a direct steer back toward the road.
       const inward = angleWrap(Math.atan2(t.x, t.z) - v.yawAngle + (myLat > 0 ? 0.22 : -0.22))
-      steer = clamp(steer + inward * 1.2, -1, 1)
+      steer = clamp(steer + inward * 1.5, -1, 1)
     }
+    // Smoothness shapes how quickly the steering input changes.
+    const steerRate = 26 - 16 * this.smoothness
+    this.lastSteer += (steer - this.lastSteer) * smooth(steerRate, dt)
+    steer = this.lastSteer
 
     // ---------------------------------------------------------- speed control
-    const baseTarget = this.speedAt(sIdx)
-    const safeAbsSpeed = Math.min(baseTarget, speedCap)
-    let targetSpeed = isFinite(safeAbsSpeed) ? Math.max(0, safeAbsSpeed) : baseTarget
-    if (Math.abs(myLat) > maxLat - 0.05) targetSpeed *= 0.88
-    // Lower consistency adds a slow, driver-specific pace drift (never below 91% of target).
-    if (this.consistency < 0.999) {
-      const wave = 0.5 + 0.5 * Math.sin(this.clock * 0.43 + this.pacePhase)
-      targetSpeed *= 1 - (1 - this.consistency) * 0.1 * wave
+    // Mistake scheduler: focused drivers almost never make one; weaker drivers
+    // occasionally lift early or run a corner a little wide.
+    if (this.mistakeTimer > 0) {
+      this.mistakeTimer = Math.max(0, this.mistakeTimer - dt)
+    } else if (!launching) {
+      this.mistakeCooldown -= dt
+      if (this.mistakeCooldown <= 0) {
+        const perSecond = this.mistakeRate / 60
+        this.mistakeCooldown = perSecond > 0 ? clamp(-Math.log(Math.max(1e-6, this.rand())) / perSecond, 6, 90) : 9999
+        if (this.rand() < 0.85) {
+          this.mistakeTimer = 0.5 + this.rand() * 0.8
+          this.mistakeLift = 0.82 + this.rand() * 0.1
+        }
+      }
+    } else {
+      this.mistakeCooldown = 3 + this.rand() * 4
     }
-    // Wet road: ease off slightly so the lower grip stays tidy and controllable.
-    targetSpeed *= 1 - clamp(this.wetGripLoss * 0.7, 0, 0.2)
 
-    // Nitro: boost on a clear straight while still accelerating toward the
-    // profile speed. The profile still sets the target speed, so corner braking
-    // points and traffic safety stay unchanged. Skill sets how often and how
-    // early the driver spends the boost.
+    let targetSpeed = this.speedAt(sIdx)
+    // Small pace wave for less consistent drivers (never below 91% of target).
+    if (this.consistency < 0.999) {
+      const wave = 0.5 + 0.5 * Math.sin(this.clock * 0.37 + this.pacePhase)
+      targetSpeed *= 1 - (1 - this.consistency) * 0.16 * wave
+    }
+    if (this.mistakeTimer > 0) targetSpeed *= this.mistakeLift
+    // Wet road: the profile already lowers grip and braking; lift a touch more
+    // so the throttle never asks for more than the rear tyres can give.
+    const safeAbsSpeed = Math.min(targetSpeed, speedCap)
+    targetSpeed = isFinite(safeAbsSpeed) ? Math.max(0, safeAbsSpeed) : targetSpeed
+    if (Math.abs(myLat) > maxLat - 0.05) targetSpeed *= 0.9
+    // Outside the white line: ease off to regain grip and steer back on track.
+    if (Math.abs(myLat) > data.halfWidth - 0.8) targetSpeed *= 0.8
+    if (Math.abs(myLat) > data.halfWidth) targetSpeed *= 0.7
+
+    // Nitro: boost on a clear straight while there is speed room under any
+    // traffic cap. The profile still limits corner and traffic speeds.
     this.nitroCooldown = Math.max(0, this.nitroCooldown - dt)
-    const skill = profile.nitroSkill
-    const clearAhead = Math.abs(raceLine.curvatureAt(sIdx + Math.max(12, speed * 0.8) / stepM)) < 0.008
-    const onStraight = Math.abs(raceLine.curvatureAt(sIdx + 8 / stepM)) < 0.008 && clearAhead
-    const fastEnough = targetSpeed >= profile.topSpeed * (0.9 - skill * 0.18)
-    // Boost only when there is safe speed room under the traffic cap. The cap
-    // still limits the target speed, so nitro shortens the time to reach it.
-    const openRoad = !avoidNow && !yieldNow && !launching && speedCap > speed + 2
+    const straightAhead = Math.abs(raceLine.curvatureAt(sIdx + Math.max(14, speed * 0.9) / stepM)) < 0.007
+    const straightHere = Math.abs(raceLine.curvatureAt(sIdx + 8 / stepM)) < 0.007 && straightAhead
+    const fastEnough = speed > 14 && targetSpeed >= this.capability.topSpeed * this.topFactor * 0.72
+    const openRoad = !avoidNow && !yieldNow && !launching && speedCap > speed + 2.5
     const wantsNitro =
-      skill > 0 &&
+      this.nitroSkill > 0.05 &&
       openRoad &&
-      onStraight &&
+      straightHere &&
       fastEnough &&
-      speed > 10 &&
-      speed < targetSpeed - 0.35 &&
-      this.nitroCooldown <= 0
+      speed < targetSpeed - 0.3 &&
+      this.nitroCooldown <= 0 &&
+      this.vehicle.forwardSpeed > 0
     const nitroNow = this.nitro.update(dt, wantsNitro)
     if (this.nitroWasActive && !nitroNow) {
-      this.nitroCooldown = NITRO.aiCooldownMin + (1 - skill) * NITRO.aiCooldownRange
+      this.nitroCooldown = NITRO.aiCooldownMin + (1 - this.nitroSkill) * NITRO.aiCooldownRange
     }
     this.nitroWasActive = nitroNow
+    // Nitro adds top-speed headroom: let the car run to the boosted limit on a
+    // straight instead of braking back to the non-boosted target.
+    if (this.nitro.power > 0.02 && straightHere && openRoad) {
+      targetSpeed += NITRO.speedBonus * v.tuning.nitroMul * (0.55 + 0.45 * this.nitroSkill) * this.nitro.power
+    }
     this.targetSpeed = targetSpeed
 
-    if (speed > targetSpeed + 0.8) {
+    const error = targetSpeed - speed
+    if (error < -0.22) {
+      // Over the target: brake smoothly but firmly enough to make the apex.
       c.throttle = 0
-      c.brake = clamp((speed - targetSpeed) * 0.25, 0.15, 1)
-    } else if (speed < targetSpeed - 0.15) {
-      c.throttle = clamp(0.4 + (targetSpeed - speed) * 0.5, 0.4, 1)
+      c.brake = clamp(-error * 0.55 + 0.12, 0.12, 1)
+    } else if (error > 0.03) {
+      // Under the target: feed the throttle in. Smooth drivers roll on, weaker
+      // drivers hesitate a little out of slow corners.
+      let throttle = clamp(0.42 + error * 1.05, 0.42, 1)
+      if (speed < 14) throttle *= 0.72 + 0.28 * this.exitSkill
+      if (wet > 0.05 && Math.abs(steer) > 0.35 && speed < 28) throttle *= 1 - wet * 1.6
+      // Traction guard: ease off if the rear steps out under power.
+      if (v.drifting && Math.abs(v.slipAngle) > 0.16) throttle *= 0.5
+      c.throttle = throttle
       c.brake = 0
     } else {
-      c.throttle = 0
+      c.throttle = clamp(0.25 + error * 1.4, 0.1, 0.6)
       c.brake = 0
     }
+    const throttleRate = 14 + 14 * this.smoothness
+    this.lastThrottle += (c.throttle - this.lastThrottle) * smooth(throttleRate, dt)
+    c.throttle = this.lastThrottle
     c.steer = steer
     c.handbrake = false
-    this.lastSteer = steer
     this.applyControls(dt, false)
   }
 }

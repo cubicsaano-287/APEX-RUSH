@@ -1,6 +1,5 @@
 import * as THREE from 'three'
 import RAPIER from '@dimforge/rapier3d'
-import { TRACK_HALF_WIDTH } from './trackData'
 import type { TrackData } from './trackData'
 import {
   adAtlasUv,
@@ -24,9 +23,6 @@ import { buildEnvironment } from './environments/EnvironmentBuilder'
 import { createSandTexture, createUrbanGroundTexture } from './environments/textures'
 import type { ClimateFrame } from './weather/types'
 
-const HALF_W = TRACK_HALF_WIDTH
-const BARRIER_OFFSET = HALF_W + 2.7
-const BARRIER_HEIGHT = 1.05
 const WALL_THICKNESS = 0.56
 
 type Profile = { off: number; y: number }
@@ -103,6 +99,12 @@ export class Track {
   readonly pitCenter: THREE.Vector3
   readonly env: EnvironmentConfig
   private readonly data: TrackData
+  /** Road half width, barrier line offset and wall height for this layout. */
+  private readonly halfW: number
+  private readonly barrierOff: number
+  private readonly barrierHeight: number
+  /** Sea drop starts beyond the far edge of the circuit land. */
+  private seaStart = 0
   private readonly wallOffsetLeft: number[] = []
   private readonly wallOffsetRight: number[] = []
   /** Collider handles for barriers, scenery blockers and billboards (for audio). */
@@ -137,6 +139,20 @@ export class Track {
   ) {
     this.data = data
     this.env = env
+    this.halfW = data.halfWidth
+    this.barrierOff = data.barrierOffset
+    this.barrierHeight = data.barrierHeight
+    const sea = env.terrain.sea
+    if (sea) {
+      const cx = (data.bounds.min.x + data.bounds.max.x) / 2
+      const cz = (data.bounds.min.y + data.bounds.max.y) / 2
+      const len = Math.hypot(sea.direction[0], sea.direction[1]) || 1
+      let maxS = -Infinity
+      for (const pt of data.points) {
+        maxS = Math.max(maxS, ((pt.x - cx) * sea.direction[0] + (pt.z - cz) * sea.direction[1]) / len)
+      }
+      this.seaStart = Math.max(sea.start, maxS + 24)
+    }
     this.mats = createArchitectureMaterials(env)
     this.orangeMat = new THREE.MeshStandardMaterial({
       color: env.materials.orange,
@@ -164,10 +180,10 @@ export class Track {
       envMapIntensity: 0.2,
     })
     this.grandstandCenter = data
-      .point(0, BARRIER_OFFSET + 9.5, 0)
+      .point(0, this.barrierOff + 9.5, 0)
       .clone()
     this.pitCenter = data
-      .point(4, -(BARRIER_OFFSET + 13.6), 0)
+      .point(4, -(this.barrierOff + 13.6), 0)
       .clone()
     this.buildGround(anisotropy)
     this.buildRoad(anisotropy)
@@ -235,6 +251,7 @@ export class Track {
       brightGlowMat: this.mats.glow,
       wallOffset: (i, side) => this.wallOffset(i, side),
       terrainHeight: (x, z) => this.terrainHeight(x, z),
+      seaStart: this.seaStart,
       canPlace: (x, z, minTrackDistance, zoneMargin = 0) => this.canPlace(x, z, minTrackDistance, zoneMargin),
       addNoTreeZone: (x, z, r) => this.noTreeZones.push({ x, z, r }),
     }
@@ -271,10 +288,10 @@ export class Track {
   /** Outward offset of the barrier on a given side (+1 left, -1 right). */
   private computeWallOffset(i: number, side: 1 | -1): number {
     const k = this.data.curvature[i]
-    let off: number = BARRIER_OFFSET
+    let off: number = this.barrierOff
     if (side * k > 0.001) {
       const maxOff = 1 / Math.abs(k) - 1.35
-      off = Math.min(off, Math.max(HALF_W + 0.7, maxOff))
+      off = Math.min(off, Math.max(this.halfW + 0.7, maxOff))
     }
     return off
   }
@@ -540,9 +557,9 @@ export class Track {
       { x: this.pitCenter.x, z: this.pitCenter.z, r: 42 },
     ]
     for (const [idx, side, off, r] of [
-      [96, 1, BARRIER_OFFSET + 8, 16],
-      [200, -1, BARRIER_OFFSET + 8.8, 24],
-      [470, 1, BARRIER_OFFSET + 8.8, 26],
+      [96, 1, this.barrierOff + 8, 16],
+      [200, -1, this.barrierOff + 8.8, 24],
+      [470, 1, this.barrierOff + 8.8, 26],
     ] as const) {
       const p = data.point(idx, side * off, 0, tmp)
       flatZones.push({ x: p.x, z: p.z, r })
@@ -636,7 +653,7 @@ export class Track {
       const cz = (this.data.bounds.min.y + this.data.bounds.max.y) / 2
       const s = (wx - cx) * (sea.direction[0] / len) + (wz - cz) * (sea.direction[1] / len)
       // Flat venue pads (stands, pit, race control) stay dry above the sea.
-      const drop = THREE.MathUtils.smoothstep(s, sea.start, sea.start + sea.drop) * flat
+      const drop = THREE.MathUtils.smoothstep(s, this.seaStart, this.seaStart + sea.drop) * flat
       h = h * (1 - drop) - sea.depth * drop
     }
     return h
@@ -648,8 +665,8 @@ export class Track {
     const maps = createAsphaltMaps(anisotropy)
     const geo = this.ribbon(
       [[0, n]],
-      () => ({ off: HALF_W, y: 0.012 }),
-      () => ({ off: -HALF_W, y: 0.012 }),
+      () => ({ off: this.halfW, y: 0.012 }),
+      () => ({ off: -this.halfW, y: 0.012 }),
       0,
       3,
       6,
@@ -678,8 +695,8 @@ export class Track {
     // road wetness, so rain leaves a reflective sheen that dries slowly.
     const wetGeo = this.ribbon(
       [[0, n]],
-      () => ({ off: HALF_W - 0.02, y: 0.0138 }),
-      () => ({ off: -HALF_W + 0.02, y: 0.0138 }),
+      () => ({ off: this.halfW - 0.02, y: 0.0138 }),
+      () => ({ off: -this.halfW + 0.02, y: 0.0138 }),
       0,
       2,
       2,
@@ -711,8 +728,8 @@ export class Track {
       envMapIntensity: 0.2,
     })
     for (const side of [1, -1] as const) {
-      const inner = side * HALF_W
-      const outer = side * (HALF_W + 0.58)
+      const inner = side * this.halfW
+      const outer = side * (this.halfW + 0.58)
       const apron = this.ribbon(
         [[0, n]],
         () => ({ off: Math.max(inner, outer), y: side > 0 ? 0.004 : 0.011 }),
@@ -836,8 +853,8 @@ export class Track {
         if (segStart >= 0 && e - segStart >= 4) ranges.push([segStart - 1, e + 1])
       }
       if (ranges.length === 0) continue
-      const inner = side * (HALF_W + 0.5)
-      const outer = (i: number) => side * (Math.max(HALF_W + 0.62, this.wallOffset(mod(i), side) - 0.28))
+      const inner = side * (this.halfW + 0.5)
+      const outer = (i: number) => side * (Math.max(this.halfW + 0.62, this.wallOffset(mod(i), side) - 0.28))
       const geo = this.ribbon(
         ranges,
         (i) => {
@@ -871,8 +888,8 @@ export class Track {
     for (const side of [1, -1] as const) {
       const geo = this.flatRibbon(
         [[0, n]],
-        () => side * (HALF_W - 0.26),
-        () => side * (HALF_W - 0.42),
+        () => side * (this.halfW - 0.26),
+        () => side * (this.halfW - 0.42),
         0.02,
         0,
         1,
@@ -886,8 +903,8 @@ export class Track {
     // Warm pit-lane line along the right edge of the start straight.
     const pitGeo = this.flatRibbon(
       [[700, n + 24]],
-      () => -(HALF_W - 0.62),
-      () => -(HALF_W - 0.74),
+      () => -(this.halfW - 0.62),
+      () => -(this.halfW - 0.74),
       0.021,
       0,
       1,
@@ -905,8 +922,8 @@ export class Track {
     checker.repeat.set(1, 1)
     const startGeo = this.ribbon(
       [[n - 1, n + 1]],
-      () => ({ off: HALF_W, y: 0.022 }),
-      () => ({ off: -HALF_W, y: 0.022 }),
+      () => ({ off: this.halfW, y: 0.022 }),
+      () => ({ off: -this.halfW, y: 0.022 }),
       0,
       4,
       0.95,
@@ -930,11 +947,12 @@ export class Track {
       metalness: 0,
     })
     const unitBox = new THREE.BoxGeometry(1, 1, 1)
-    const fronts = new THREE.InstancedMesh(unitBox, gridMat, 6)
-    const ticks = new THREE.InstancedMesh(unitBox, gridMat, 12)
+    // Six opponent slots plus the player slot.
+    const fronts = new THREE.InstancedMesh(unitBox, gridMat, 7)
+    const ticks = new THREE.InstancedMesh(unitBox, gridMat, 14)
     const dummy = new THREE.Object3D()
     let tickIndex = 0
-    for (let k = 0; k < 6; k++) {
+    for (let k = 0; k < 7; k++) {
       const idx = n - 5 - k * 5
       const side = k % 2 === 0 ? 1 : -1
       const off = side * 2.35
@@ -984,12 +1002,12 @@ export class Track {
         side,
         (i) => {
           const k = this.data.curvature[i]
-          let outerMag = HALF_W + 1.05
-          if (side * k > 0.001) outerMag = Math.min(outerMag, Math.max(HALF_W + 0.55, 1 / Math.abs(k) - 1.3))
+          let outerMag = this.halfW + 1.05
+          if (side * k > 0.001) outerMag = Math.min(outerMag, Math.max(this.halfW + 0.55, 1 / Math.abs(k) - 1.3))
           // Raised inner shoulder, flat painted top, then a bevel down to grass.
           return [
-            { off: HALF_W - 0.03, y: 0.022 },
-            { off: HALF_W + 0.15, y: 0.058 },
+            { off: this.halfW - 0.03, y: 0.022 },
+            { off: this.halfW + 0.15, y: 0.058 },
             { off: outerMag - 0.12, y: 0.083 },
             { off: outerMag + 0.02, y: 0.04 },
             { off: outerMag + 0.11, y: 0.006 },
@@ -1018,6 +1036,16 @@ export class Track {
       emissiveMap: panelTex,
       emissiveIntensity: tm.barrierEmissive,
     })
+    const H = this.barrierHeight
+    if (this.data.concreteBarriers) {
+      // Street circuit: plain concrete walls with no sponsor panels.
+      panelMat.map = null
+      panelMat.emissiveMap = null
+      panelMat.emissiveIntensity = 0
+      panelMat.color.setHex(tm.concrete)
+      panelMat.roughness = 0.93
+      panelMat.metalness = 0
+    }
     const baseMat = new THREE.MeshStandardMaterial({
       color: tm.barrierBase,
       roughness: 0.92,
@@ -1043,8 +1071,8 @@ export class Track {
       for (const side of [1, -1] as const) {
         const stripOff = (i: number) => side * (this.wallOffset(i, side) - 0.06)
         const mid = Math.floor(n / 2)
-        this.group.add(new THREE.Mesh(this.wallRibbon([[0, mid]], stripOff, 0.976, 1.022, 12), primary))
-        this.group.add(new THREE.Mesh(this.wallRibbon([[mid, n]], stripOff, 0.976, 1.022, 12), secondary))
+        this.group.add(new THREE.Mesh(this.wallRibbon([[0, mid]], stripOff, H - 0.074, H - 0.028, 12), primary))
+        this.group.add(new THREE.Mesh(this.wallRibbon([[mid, n]], stripOff, H - 0.074, H - 0.028, 12), secondary))
       }
     }
 
@@ -1058,21 +1086,21 @@ export class Track {
 
       // Sponsor panel band (brands repeat every 25.6 m / 8 panels).
       // Right-hand walls run the UV backwards so their sponsors read correctly.
-      const panel = new THREE.Mesh(this.wallRibbon([[0, n]], wall, 0.3, 0.975, 25.6, 1, 0, side), panelMat)
+      const panel = new THREE.Mesh(this.wallRibbon([[0, n]], wall, 0.3, H - 0.075, 25.6, 1, 0, side), panelMat)
       panel.castShadow = true
       panel.receiveShadow = true
       this.group.add(panel)
 
       // Teal cap step toward the track plus a dark steel top face.
       const capOff = (i: number) => side * (this.wallOffset(i, side) - 0.06)
-      const cap = new THREE.Mesh(this.wallRibbon([[0, n]], capOff, 0.962, 1.06, 40, 1), capMat)
+      const cap = new THREE.Mesh(this.wallRibbon([[0, n]], capOff, H - 0.088, H + 0.01, 40, 1), capMat)
       this.group.add(cap)
       const top = new THREE.Mesh(
         this.flatRibbon(
           [[0, n]],
           (i) => side * (this.wallOffset(i, side) + 0.035),
           (i) => side * (this.wallOffset(i, side) - 0.065),
-          BARRIER_HEIGHT + 0.014,
+          this.barrierHeight + 0.014,
           0,
           1,
           40,
@@ -1086,7 +1114,7 @@ export class Track {
     // Support posts
     const step = 3
     const postsPerSide = Math.ceil(n / step)
-    const postGeo = new THREE.BoxGeometry(0.11, 1.22, 0.11)
+    const postGeo = new THREE.BoxGeometry(0.11, H + 0.17, 0.11)
     const postMat = new THREE.MeshStandardMaterial({
       color: 0x262c33,
       roughness: 0.55,
@@ -1098,7 +1126,7 @@ export class Track {
     for (const side of [1, -1] as const) {
       for (let i = 0; i < n; i += step) {
         const off = side * (this.wallOffset(i, side) + 0.13)
-        this.data.point(i, off, 0.6, dummy.position)
+        this.data.point(i, off, (H + 0.15) / 2, dummy.position)
         dummy.rotation.set(0, this.data.yawAt(i), 0)
         dummy.updateMatrix()
         posts.setMatrixAt(pi++, dummy.matrix)
@@ -1144,6 +1172,7 @@ export class Track {
 
   // ----------------------------------------------------------------- fence
   private buildFence(anisotropy: number): void {
+    if (!this.data.fence) return
     const n = this.data.count
     const chainTex = createChainLinkTexture(anisotropy)
     const meshMat = new THREE.MeshStandardMaterial({
@@ -1214,7 +1243,7 @@ export class Track {
     })
     const teal = this.mats.teal
     const orange = this.orangeMat
-    const colX = HALF_W + 1.45
+    const colX = this.halfW + 1.45
     for (const sx of [-1, 1]) {
       // Foot, teal sleeve with orange band, main column and cream cap.
       const foot = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.34, 1.12), steel)
@@ -1321,7 +1350,7 @@ export class Track {
       {
         idx: 0,
         side: 1,
-        offset: BARRIER_OFFSET + 9.6,
+        offset: this.barrierOff + 9.6,
         width: 34,
         rows: 7,
         detailed: true,
@@ -1338,7 +1367,7 @@ export class Track {
       {
         idx: 200,
         side: -1,
-        offset: BARRIER_OFFSET + 8.8,
+        offset: this.barrierOff + 8.8,
         width: 24,
         rows: 5,
         detailed: false,
@@ -1351,7 +1380,7 @@ export class Track {
       {
         idx: 470,
         side: 1,
-        offset: BARRIER_OFFSET + 8.8,
+        offset: this.barrierOff + 8.8,
         width: 26,
         rows: 5,
         detailed: false,
@@ -1609,7 +1638,7 @@ export class Track {
     const idx = 96
     const t = this.data.tangents[idx]
     const l = this.data.lefts[idx]
-    const pos = this.data.point(idx, BARRIER_OFFSET + 8.0, 0, new THREE.Vector3())
+    const pos = this.data.point(idx, this.barrierOff + 8.0, 0, new THREE.Vector3())
     const group = new THREE.Group()
     // Local frame: X along the track, Z pointing at the track.
     const m = new THREE.Matrix4().makeBasis(t.clone(), new THREE.Vector3(0, 1, 0), l.clone().negate())
@@ -1685,7 +1714,7 @@ export class Track {
       const along = t.clone().multiplyScalar(sp.side)
       const toward = l.clone().multiplyScalar(-sp.side)
       const quat = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(along, up.clone(), toward))
-      const center = this.data.point(sp.idx, sp.side * (BARRIER_OFFSET + 1.6), 0, new THREE.Vector3())
+      const center = this.data.point(sp.idx, sp.side * (this.barrierOff + 1.6), 0, new THREE.Vector3())
       frames.push({ center, quat, along, toward })
       const [u0, v0, u1, v1] = adAtlasUv(sp.brand)
       const w = 5.0
@@ -1949,9 +1978,9 @@ export class Track {
 
     // --- Roof flags on the three stands
     const standSpecs: Array<{ idx: number; side: 1 | -1; offset: number; width: number }> = [
-      { idx: 0, side: 1, offset: BARRIER_OFFSET + 9.6, width: 34 },
-      { idx: 200, side: -1, offset: BARRIER_OFFSET + 8.8, width: 24 },
-      { idx: 470, side: 1, offset: BARRIER_OFFSET + 8.8, width: 26 },
+      { idx: 0, side: 1, offset: this.barrierOff + 9.6, width: 34 },
+      { idx: 200, side: -1, offset: this.barrierOff + 8.8, width: 24 },
+      { idx: 470, side: 1, offset: this.barrierOff + 8.8, width: 26 },
     ]
     for (const spec of standSpecs) {
       const f = this.standFrame(spec)

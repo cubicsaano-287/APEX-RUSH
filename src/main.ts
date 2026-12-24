@@ -7,10 +7,16 @@ import { getSave } from './game/menu/save'
 import { MainMenu } from './game/menu/MainMenu'
 import type { GameLaunch } from './game/career/types'
 import { clearPendingTimeTrialLaunch, readPendingTimeTrialLaunch } from './game/timetrial/records'
+import { preloadImportedModels } from './game/vehicle/ImportedCar'
 import type { TimeTrialFocus } from './game/timetrial/TimeTrialScreen'
 
 const container = document.getElementById('app')
 if (!container) throw new Error('Missing #app container')
+
+// Start loading the imported car models now. CarModel construction is
+// synchronous, so menu and game creation wait for this promise. A failed load
+// falls back to the generated body and never blocks the game.
+const importedModelsReady = preloadImportedModels()
 
 let audioInstance: AudioManager | null = null
 /** The AudioManager is created on first use, so the audio test bench does not
@@ -54,6 +60,7 @@ async function launchGame(launch?: GameLaunch): Promise<void> {
       const g = getSave().settings.graphics
   const race = launch?.race
   const timeTrial = launch?.timeTrial
+  await importedModelsReady
   try {
     const { Game } = await import('./game/Game')
     const game = new Game(container!, canvas, undefined, {
@@ -99,17 +106,20 @@ if (audioDemo) {
     showFatal()
   })
 } else {
-  try {
-    const menu = new MainMenu(container, getAudio(), { startGame: launchGame })
-    Object.defineProperty(window, '__menu', { value: menu, configurable: true })
-    Object.defineProperty(window, '__career', { value: menu.careerScreen, configurable: true })
-    Object.defineProperty(window, '__timetrial', { value: menu.timeTrialScreen, configurable: true })
-    // Returning from a career race reloads with ?career=1 and reopens Career Mode.
-    if (params.get('career') === '1') menu.openCareer()
-    // Return links from Time Trial reload with ?timetrial=1 and reopen the setup screen.
-    else if (params.get('timetrial') === '1' || directTimeTrial) menu.openTimeTrial(ttFocus)
-  } catch (err) {
-    console.error(err)
-    showFatal()
-  }
+  void (async () => {
+    await importedModelsReady
+    try {
+      const menu = new MainMenu(container, getAudio(), { startGame: launchGame })
+      Object.defineProperty(window, '__menu', { value: menu, configurable: true })
+      Object.defineProperty(window, '__career', { value: menu.careerScreen, configurable: true })
+      Object.defineProperty(window, '__timetrial', { value: menu.timeTrialScreen, configurable: true })
+      // Returning from a career race reloads with ?career=1 and reopens Career Mode.
+      if (params.get('career') === '1') menu.openCareer()
+      // Return links from Time Trial reload with ?timetrial=1 and reopen the setup screen.
+      else if (params.get('timetrial') === '1' || directTimeTrial) menu.openTimeTrial(ttFocus)
+    } catch (err) {
+      console.error(err)
+      showFatal()
+    }
+  })()
 }

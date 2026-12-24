@@ -5,6 +5,13 @@ import { createCarMaterials, type CarMaterialSet } from './vehicle/CarMaterials'
 import { createWheelAssembly, releaseWheelAssembly } from './vehicle/WheelAssembly'
 import { buildVehicleBody } from './vehicle/bodies'
 import { beamMatrix, GeometryBatch, transformMatrix, type BodyContext, type CarLod, type Vec3 } from './vehicle/bodies/types'
+import {
+  applyImportedPaint,
+  applyImportedWheelStyle,
+  createImportedInstance,
+  getImportedTemplate,
+  type ImportedInstance,
+} from './vehicle/ImportedCar'
 import { DEFAULT_MODEL_ID, getVehicleModelSpec, type VehicleModelSpec } from './vehicle/models'
 import type { WheelStyleId } from './vehicles/types'
 
@@ -39,7 +46,10 @@ export class CarModel {
   /** Exhaust tip positions in car space (shared with the nitro effects). */
   readonly exhausts: readonly Vec3[]
 
-  private readonly mats: CarMaterialSet
+  private readonly mats: CarMaterialSet | null = null
+  /** Imported GLB model state. Null when the generated body is used. */
+  private readonly imported: ImportedInstance | null = null
+  private readonly tailMats: THREE.MeshStandardMaterial[] = []
   private readonly anisotropy: number
   private readonly spec: VehicleModelSpec
   private readonly wheelWidth: { front: number; rear: number }
@@ -63,11 +73,25 @@ export class CarModel {
     this.wheelStyle = options.wheels ?? 'classic'
     this.exhausts = this.spec.exhausts
     this.wheelWidth = this.spec.wheelWidth
-    this.mats = createCarMaterials(anisotropy, options.paint ?? PALETTE.paint, this.spec.accent, this.spec.accentAlt)
     this.root.add(this.tilt)
-    this.buildGeneratedBody()
+    const template = getImportedTemplate(this.vehicleId)
+    if (template) {
+      // Imported open-wheel model: geometry is prepared and shared offline,
+      // wheels are driven through the same hub/spin groups as the generated bodies.
+      this.imported = createImportedInstance(template, this.lod, options.paint ?? PALETTE.paint, this.wheelStyle)
+      this.tilt.add(this.imported.tilt)
+      for (const hub of this.imported.hubs) this.root.add(hub)
+      this.hubs.push(...this.imported.hubs)
+      this.spins.push(...this.imported.spins)
+      this.tailMats.push(...this.imported.tailMaterials)
+      applyImportedPaint(this.imported, options.paint ?? PALETTE.paint)
+    } else {
+      this.mats = createCarMaterials(anisotropy, options.paint ?? PALETTE.paint, this.spec.accent, this.spec.accentAlt)
+      this.tailMats.push(this.mats.tail)
+      this.buildGeneratedBody()
+      this.buildWheels()
+    }
     if (options.spotlights !== false) this.buildHeadlights()
-    this.buildWheels()
     this.updateWheels(0, [CAR.suspensionRest, CAR.suspensionRest, CAR.suspensionRest, CAR.suspensionRest], [0, 0, 0, 0])
   }
 
@@ -78,7 +102,7 @@ export class CarModel {
       ? CAR.wheels.map(() => new GeometryBatch())
       : []
     const ctx: BodyContext = {
-      mats: this.mats,
+      mats: this.mats!,
       lod: this.lod,
       detailed: this.lod !== 'ai',
       exhausts: this.exhausts,
@@ -154,8 +178,16 @@ export class CarModel {
     for (const mat of materials) {
       // Shared rim materials stay alive until their last wheel is released.
       if (mat.userData.sharedMaterial) continue
-      ;(mat as THREE.Material & { map?: THREE.Texture | null }).map?.dispose()
+      // Per-car clones of imported materials share their textures with the template.
+      if (!mat.userData.keepTextures) (mat as THREE.Material & { map?: THREE.Texture | null }).map?.dispose()
       mat.dispose()
+    }
+    // Owned per-car materials that are no longer attached (for example after
+    // the Time Trial ghost swapped them for ghost materials).
+    if (this.imported) {
+      for (const mat of this.imported.ownedMaterials) {
+        if (!materials.has(mat)) mat.dispose()
+      }
     }
     for (const key of this.wheelKeys) releaseWheelAssembly(key)
     this.wheelKeys.length = 0
@@ -179,15 +211,16 @@ export class CarModel {
     const l = Math.max(0, Math.min(1, level))
     if (Math.abs(l - this.headlightLevel) < 0.01) return
     this.headlightLevel = l
-    this.mats.headGlow.emissiveIntensity = 0.3 + l * 7.5
+    if (this.mats) this.mats.headGlow.emissiveIntensity = 0.3 + l * 7.5
     for (const spot of this.spots) spot.intensity = l * 140
   }
 
   // --------------------------------------------------------------- wheels
   private buildWheels(): void {
+    if (!this.mats) return
     CAR.wheels.forEach((w) => {
       const side: 1 | -1 = w.x >= 0 ? 1 : -1
-      const wheel = createWheelAssembly(this.mats, {
+      const wheel = createWheelAssembly(this.mats!, {
         radius: CAR.wheelRadius,
         width: w.front ? this.wheelWidth.front : this.wheelWidth.rear,
         side,
@@ -205,13 +238,19 @@ export class CarModel {
   // -------------------------------------------------------------- identity
   /** Change the body paint without rebuilding the model. */
   setPaint(paintColor: number): void {
-    this.mats.paint.color.setHex(paintColor)
+    if (this.imported) {
+      applyImportedPaint(this.imported, paintColor)
+      return
+    }
+    this.mats?.paint.color.setHex(paintColor)
   }
 
   /** Change the side roundel number without rebuilding the model. */
   setNumber(numberText: string): void {
     if (numberText === this.roundelNumber) return
     this.roundelNumber = numberText
+    // Imported models have no roundel decals; their numbers are part of the livery.
+    if (this.imported) return
     const tex = createRoundelTexture(this.anisotropy, numberText)
     for (const mat of this.roundelMaterials) {
       const old = mat.map
@@ -228,12 +267,17 @@ export class CarModel {
    */
   setWheels(style: WheelStyleId): void {
     if (style === this.wheelStyle) return
+    this.wheelStyle = style
+    if (this.imported) {
+      // Imported wheels keep their own geometry; the garage style sets the rim finish.
+      applyImportedWheelStyle(this.imported, style)
+      return
+    }
     for (const hub of this.hubs) this.root.remove(hub)
     this.hubs.length = 0
     this.spins.length = 0
     for (const key of this.wheelKeys) releaseWheelAssembly(key)
     this.wheelKeys.length = 0
-    this.wheelStyle = style
     this.buildWheels()
     this.updateWheels(0, [CAR.suspensionRest, CAR.suspensionRest, CAR.suspensionRest, CAR.suspensionRest], [0, 0, 0, 0])
   }
@@ -266,6 +310,6 @@ export class CarModel {
 
   setBraking(active: boolean): void {
     const target = active ? 2.5 : 0.7
-    this.mats.tail.emissiveIntensity += (target - this.mats.tail.emissiveIntensity) * 0.35
+    for (const mat of this.tailMats) mat.emissiveIntensity += (target - mat.emissiveIntensity) * 0.35
   }
 }

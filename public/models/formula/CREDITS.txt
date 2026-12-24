@@ -1,0 +1,41 @@
+APEX RUSH open-wheel models
+===========================
+
+f1.glb  (APEX GP)
+  Source : f1_model.glb, supplied "formula car models.zip"
+  Author : tevy.dev (glTF generator / asset.copyright "CC0 1.0, https://tevy.dev")
+  Licence: CC0 1.0 (public domain dedication)
+  Changes: meshopt compression and KHR_mesh_quantization decoded to plain float
+           geometry; KTX2 (UASTC) textures decoded, body AO map resized to 512 px,
+           colour textures re-encoded as JPEG/PNG; unused required extensions removed.
+
+f2.glb  (APEX FW) - replaced, see below
+  Source : f2_model.glb, supplied "formula car models.zip"
+  Author : 3dassets.dev (generator "3dassets.dev ingest"); no licence metadata in the file
+  Licence: as supplied by the project owner
+  Changes: KHR_mesh_quantization decoded to plain float geometry.
+
+f3.glb  (VORTEX FW)
+  Source : f3_model.glb, supplied "formula car models.zip"
+  Author : "Formula Racer" by vinish.dev (https://vinish.dev/free-3d-models/)
+  Licence: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+  Changes: tangents removed (three.js recomputes them after the runtime chassis remap).
+
+Attribution (CC BY 4.0, f3.glb): "Formula Racer" by vinish.dev, licensed under CC BY 4.0.
+
+Other imported car models (public/models/cars/)
+===============================================
+
+b-tier-gt.glb        (TALON GT)      Source: B-tier-gt.glb, supplied "car models.zip".
+                                      Generator "Poly Molly export.js 0.5.0"; no licence metadata.
+s-tier-endurance.glb (SOVEREIGN 24)  Source: S-tier-endurance.glb, supplied "car models.zip".
+                                      Generator "Poly Molly export.js 0.5.0"; no licence metadata.
+a-tier-gt.glb        (AURELIA RS)    Source: A-tier-gt.stl, supplied "car models.zip".
+                                      Changes: converted from STL (Z-up, +X forward) to Y-up GLB;
+                                      wheels split into wheel_0..3 nodes; one paint material and
+                                      one dark tyre material (the STL has no colour data).
+s-tier-gt.glb        (SOVEREIGN S)   Source: S-tier-gt.stl, supplied "car models.zip".
+                                      Same conversion as a-tier-gt.glb.
+
+f2.glb was replaced by the new f2.glb from "car models.zip" (Poly Molly "Formula Car",
+no licence metadata). The previous f2.glb from "formula car models.zip" is no longer used.

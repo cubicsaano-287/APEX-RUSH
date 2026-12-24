@@ -320,13 +320,14 @@ export class TimeTrialScreen {
     }
     const chosen = getVehicleDefinition(this.vehicleChoice)
     const record = chosen ? getTimeTrialRecord(circuit.id, chosen.id, save) : null
-    const preview = getCircuitPreview()
     const sharedLayout = circuitsShareLayout()
 
     // ---- circuits
     const circuitCards = CIRCUITS.map((c) => {
       const active = c.id === circuit.id
       const best = getCircuitBest(c.id, save)
+      // Each card draws its own layout, not the selected circuit's layout.
+      const preview = getCircuitPreview(c.layoutId)
       const bestVehicle = best ? getVehicleDefinition(best.vehicleId)?.name ?? best.vehicleId : ''
       const marks = preview.sectorMarks
         .map((m) => `<circle class="tt-preview-sector" cx="${m.x.toFixed(1)}" cy="${m.y.toFixed(1)}" r="2.2" />`)
@@ -339,7 +340,7 @@ export class TimeTrialScreen {
             <span class="tt-circuit-len">${(c.lengthM / 1000).toFixed(2)} KM</span>
           </span>
           <span class="tt-circuit-preview" aria-hidden="true">
-            <svg viewBox="${preview.viewBox}" role="img" aria-label="${esc(c.name)} circuit preview">
+            <svg viewBox="${preview.viewBox}" role="img" aria-label="${esc(c.name)} · ${esc(c.layoutName)} circuit preview">
               <path class="tt-preview-glow" d="${preview.path}" />
               <path class="tt-preview-line" d="${preview.path}" />
               <circle class="tt-preview-start" cx="${preview.startX.toFixed(1)}" cy="${preview.startY.toFixed(1)}" r="3.6" />
@@ -347,7 +348,7 @@ export class TimeTrialScreen {
             </svg>
           </span>
           <span class="tt-circuit-name">${esc(c.name)}</span>
-          <span class="tt-circuit-sub">${esc(c.short)} · ${c.sectors} SECTORS · ${(c.lengthM / 1000).toFixed(2)} KM</span>
+          <span class="tt-circuit-sub">${esc(c.short)} · ${esc(c.layoutName)} · ${c.sectors} SECTORS · ${(c.lengthM / 1000).toFixed(2)} KM</span>
           <span class="tt-circuit-pb">
             <span>BEST PERSONAL LAP</span>
             <b data-circuit-pb="${c.id}">${best ? formatLapMs(best.record.bestMs) : '—'}</b>

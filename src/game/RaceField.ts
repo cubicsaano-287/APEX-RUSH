@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import type RAPIER from '@dimforge/rapier3d'
 import { CAR } from './config'
-import { AI_PROFILES, AI_TUNING, type AIProfile } from './aiConfig'
+import { AI_PROFILES, AI_TUNING, DEFAULT_AI_DIFFICULTY, type AIProfile } from './aiConfig'
 import type { CareerCompetitorResult } from './career/saveData'
 import { AIDriver, type RivalSnapshot } from './AIDriver'
 import { RaceLine } from './RaceLine'
@@ -9,6 +9,7 @@ import { NitroEffects } from './NitroEffects'
 import { Vehicle } from './Vehicle'
 import type { TrackData } from './trackData'
 import { AI_MODEL_CYCLES } from './vehicle/models'
+import { getVehicleDefinition } from './vehicles/definitions'
 
 export interface MapMarker {
   x: number
@@ -48,6 +49,8 @@ export interface RaceFieldOptions {
   profiles?: readonly AIProfile[]
   /** Vehicle model ids for the AI cars, cycled per grid slot. Defaults to the GT models. */
   vehicleIds?: readonly string[]
+  /** AI difficulty id for Endless Drive (Career profiles carry their own balance). */
+  difficulty?: string
 }
 
 interface ProgressState {
@@ -120,7 +123,10 @@ export class RaceField {
 
       const modelIds = options.vehicleIds ?? AI_MODEL_CYCLES.GT
       const vehicleId = modelIds[k % modelIds.length]
-      const vehicle = new Vehicle(physics, scene, anisotropy, false, false, undefined, { vehicleId, lod: 'ai' })
+      // Opponents drive their car's real class physics (same base tuning the
+      // player gets for that model), so D, C, B, A and S cars behave differently.
+      const tuning = getVehicleDefinition(vehicleId)?.physics
+      const vehicle = new Vehicle(physics, scene, anisotropy, false, false, tuning, { vehicleId, lod: 'ai' })
       vehicle.model.applyIdentity(profile.color, profile.roundel)
       vehicle.spawn(data, index)
       // Move from the centerline to the painted grid slot.
@@ -130,7 +136,7 @@ export class RaceField {
       vehicle.model.root.position.copy(vehicle.position)
       this.carHandles.add(vehicle.body.handle)
 
-      this.drivers.push(new AIDriver(vehicle, profile, raceLine))
+      this.drivers.push(new AIDriver(vehicle, profile, raceLine, options.difficulty ?? DEFAULT_AI_DIFFICULTY))
       this.effects.push(new NitroEffects(vehicle, scene, false))
       this.aiProgress.push({ index, prevIndex: index, crossings: -1 })
       this.aiLapStart.push(0)

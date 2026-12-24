@@ -150,14 +150,17 @@ export const RIVAL_NAME: Record<string, string> = Object.fromEntries(RIVAL_PROFI
 
 // --------------------------------------------------------------- AI profiles
 
-// Calibrated with the headless lap benchmark (stock cars): D rivals lap ~48-53s
-// against a ~44s Kestrel lap; each tier closes the gap and tightens consistency.
+// Career rival strength as fractions of the car's real limits (pace = top
+// speed fraction, grip = cornering fraction, brake = braking fraction). The
+// fractions are measured against the AI lap benchmark on the stock cars: D
+// rivals are beatable club drivers, S rivals drive close to the limit with
+// near-perfect consistency. See AIDriver/aiCapabilityFor for the base limits.
 const BASE_AI: Record<CareerTier, CareerAIDifficulty> = {
-  D: { label: 'ROOKIE', pace: 1.03, grip: 1.02, brake: 1.0, aggression: 0.62, defend: 0.5, nitro: 0.4, consistency: 0.6 },
-  C: { label: 'REGIONAL', pace: 1.21, grip: 1.19, brake: 1.1, aggression: 0.78, defend: 0.68, nitro: 0.6, consistency: 0.72 },
-  B: { label: 'NATIONAL', pace: 1.22, grip: 1.2, brake: 1.12, aggression: 0.88, defend: 0.82, nitro: 0.8, consistency: 0.82 },
-  A: { label: 'EUROPEAN', pace: 1.26, grip: 1.24, brake: 1.16, aggression: 0.95, defend: 0.92, nitro: 0.92, consistency: 0.89 },
-  S: { label: 'WORLD', pace: 1.31, grip: 1.27, brake: 1.2, aggression: 1, defend: 1, nitro: 1, consistency: 0.95 },
+  D: { label: 'ROOKIE', pace: 0.93, grip: 0.82, brake: 0.83, aggression: 0.62, defend: 0.5, nitro: 0.4, consistency: 0.8 },
+  C: { label: 'REGIONAL', pace: 0.955, grip: 0.875, brake: 0.88, aggression: 0.78, defend: 0.68, nitro: 0.55, consistency: 0.86 },
+  B: { label: 'NATIONAL', pace: 0.98, grip: 0.925, brake: 0.925, aggression: 0.88, defend: 0.82, nitro: 0.72, consistency: 0.9 },
+  A: { label: 'EUROPEAN', pace: 0.992, grip: 0.955, brake: 0.955, aggression: 0.95, defend: 0.92, nitro: 0.86, consistency: 0.94 },
+  S: { label: 'WORLD', pace: 1.0, grip: 0.985, brake: 0.98, aggression: 1, defend: 1, nitro: 1, consistency: 0.97 },
 }
 
 /** Discipline tweaks on top of the tier base. Intended cars are calibrated per discipline. */

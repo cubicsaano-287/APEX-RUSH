@@ -10,6 +10,7 @@ import {
 } from '../vehicles/definitions'
 import { UPGRADE_CATEGORY_IDS, clampUpgradeLevel } from '../vehicles/upgrades'
 import type { UpgradeCategoryId, WheelStyleId } from '../vehicles/types'
+import { DEFAULT_AI_DIFFICULTY, isAIDifficultyId, type AIDifficultyId } from '../aiConfig'
 import { createDefaultCareerData, sanitizeCareerData, type CareerSaveData } from '../career/saveData'
 import {
   createDefaultTimeTrialData,
@@ -20,6 +21,8 @@ import {
 const STORAGE_KEY = 'apex-rush.save.v1'
 export const XP_PER_LEVEL = 1000
 export const DEFAULT_DRIVER_NAME = 'DRIVER 07'
+/** Development switch: on the Vite dev server every vehicle starts owned. */
+export const DEV_UNLOCK_ALL_VEHICLES: boolean = import.meta.env.DEV
 
 export type ControlPreset = 'both' | 'wasd' | 'arrows'
 export type CameraChoice = 'chase' | 'far' | 'hood'
@@ -85,6 +88,8 @@ export interface SaveData {
     driving: {
       steering: SteerChoice
       wetAssist: WetAssistChoice
+      /** AI opponent strength for Endless Drive races. */
+      aiDifficulty: AIDifficultyId
     }
   }
   bestLaps: Partial<Record<EnvironmentId, number>>
@@ -134,7 +139,7 @@ function defaultSave(): SaveData {
       graphics: { fx: coarse ? 'low' : 'high', startTime: 'auto', startWeather: 'clear' },
       controls: { preset: 'both' },
       camera: { mode: 'chase', fov: 0 },
-      driving: { steering: 'standard', wetAssist: 'standard' },
+      driving: { steering: 'standard', wetAssist: 'standard', aiDifficulty: DEFAULT_AI_DIFFICULTY },
     },
     bestLaps: {},
     history: [],
@@ -228,6 +233,7 @@ export function sanitizeSave(raw: unknown): SaveData {
       driving: {
         steering: oneOf(dr.steering, ['touring', 'standard', 'sharp'] as const, 'standard'),
         wetAssist: oneOf(dr.wetAssist, ['standard', 'assisted'] as const, 'standard'),
+        aiDifficulty: isAIDifficultyId(dr.aiDifficulty) ? dr.aiDifficulty : DEFAULT_AI_DIFFICULTY,
       },
     },
     bestLaps,
@@ -239,6 +245,9 @@ export function sanitizeSave(raw: unknown): SaveData {
 
 function sanitizeGarage(g: Record<string, unknown>): SaveData['garage'] {
   const ownedSet = new Set<string>([DEFAULT_VEHICLE_ID])
+  if (DEV_UNLOCK_ALL_VEHICLES) {
+    for (const vehicle of VEHICLE_DEFINITIONS) ownedSet.add(vehicle.id)
+  }
   if (Array.isArray(g.ownedVehicles)) {
     for (const id of g.ownedVehicles) {
       if (isVehicleId(id)) ownedSet.add(id)

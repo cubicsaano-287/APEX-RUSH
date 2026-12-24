@@ -1,9 +1,9 @@
 import { getSave, persistSave } from '../menu/save'
+import { getTrackData } from '../trackData'
 import { getVehicleDefinition, isVehicleId, VEHICLE_DEFINITIONS } from '../vehicles/definitions'
 import type { VehicleDefinition, VehicleDiscipline } from '../vehicles/types'
 import {
   CIRCUITS,
-  TRACK_COUNT,
   circuitAllowsVehicle,
   getCircuit,
   type CircuitDefinition,
@@ -219,11 +219,12 @@ export function buildTimeTrialReference(circuitId: string, vehicleId: string, sa
       sectorBestMs: [null, null, null],
     }
   }
+  const track = getTrackData(getCircuit(circuitId)?.layoutId)
   return {
     personalBestMs: record.bestMs,
     pbSectorCumMs: [record.bestSectorCumMs[0], record.bestSectorCumMs[1], record.bestSectorCumMs[2]],
     sectorBestMs: [record.sectorBestMs[0], record.sectorBestMs[1], record.sectorBestMs[2]],
-    ghost: record.ghost ? buildGhostTrack(record.ghost, TRACK_COUNT) : null,
+    ghost: record.ghost ? buildGhostTrack(record.ghost, track.count) : null,
   }
 }
 
