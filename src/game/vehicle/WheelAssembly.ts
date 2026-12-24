@@ -13,6 +13,8 @@ export interface WheelOptions {
   side: 1 | -1
   /** Rim style from the garage catalogue. Defaults to classic bronze. */
   style?: WheelStyleId
+  /** Low detail is used for AI opponents (fewer segments, fewer meshes). */
+  detail?: 'high' | 'low'
 }
 
 export interface WheelAssembly {
@@ -22,6 +24,8 @@ export interface WheelAssembly {
   spin: THREE.Group
   /** Brake caliper (stays with the upright). */
   caliper: THREE.Mesh
+  /** Cache key; pass to releaseWheelAssembly when the car using this wheel is disposed. */
+  cacheKey: string
 }
 
 interface WheelGeometries {
@@ -37,7 +41,14 @@ interface WheelGeometries {
   caliper: THREE.BufferGeometry
 }
 
-const geometryCache = new Map<string, WheelGeometries>()
+interface CachedWheel {
+  geos: WheelGeometries
+  style: WheelStyleId
+  users: number
+}
+
+/** Shared wheel geometry; each entry counts the wheel assemblies that use it. */
+const geometryCache = new Map<string, CachedWheel>()
 const rimMaterialCache = new Map<string, THREE.MeshStandardMaterial>()
 
 /** Shared rim finish material for a wheel style. */
@@ -56,10 +67,12 @@ function rimMaterial(style: WheelStyleId): THREE.MeshStandardMaterial {
   return mat
 }
 
-function buildWheelGeometries(radius: number, width: number, side: 1 | -1, spokeCount: number): WheelGeometries {
+function buildWheelGeometries(radius: number, width: number, side: 1 | -1, spokeCount: number, detail: 'high' | 'low' = 'high'): WheelGeometries {
   const half = width / 2
   const rimR = radius * 0.716
   const faceX = side * (half - 0.038)
+  const lathe = detail === 'low' ? 18 : 44
+  const radial = detail === 'low' ? 20 : 36
 
   // Tire: lathe a rounded section (bead, sidewall, shoulder, tread crown).
   const bead = rimR + 0.003
@@ -76,16 +89,16 @@ function buildWheelGeometries(radius: number, width: number, side: 1 | -1, spoke
     new THREE.Vector2(bead + 0.038, half),
     new THREE.Vector2(bead, half - 0.018),
   ]
-  const tire = new THREE.LatheGeometry(profile, 44)
+  const tire = new THREE.LatheGeometry(profile, lathe)
   tire.rotateZ(-Math.PI / 2)
 
   // Rim barrel (slightly tapered, open ends).
-  const barrel = new THREE.CylinderGeometry(rimR - 0.005, rimR - 0.012, width * 0.82, 36, 1, true)
+  const barrel = new THREE.CylinderGeometry(rimR - 0.005, rimR - 0.012, width * 0.82, radial, 1, true)
   barrel.rotateZ(Math.PI / 2)
   barrel.translate(-side * 0.012, 0, 0)
 
   // Machined outer lip.
-  const lip = new THREE.TorusGeometry(rimR, 0.0135, 8, 44)
+  const lip = new THREE.TorusGeometry(rimR, 0.0135, detail === 'low' ? 5 : 8, lathe)
   lip.rotateY(Math.PI / 2)
   lip.translate(faceX + side * 0.016, 0, 0)
 
@@ -113,7 +126,7 @@ function buildWheelGeometries(radius: number, width: number, side: 1 | -1, spoke
   spokeShape.closePath()
   const spokeBase = new THREE.ExtrudeGeometry(spokeShape, {
     depth,
-    bevelEnabled: true,
+    bevelEnabled: detail !== 'low',
     bevelThickness: 0.006,
     bevelSize: 0.006,
     bevelSegments: 2,
@@ -144,7 +157,7 @@ function buildWheelGeometries(radius: number, width: number, side: 1 | -1, spoke
 
   // Brake disc, groove and hat sit inboard of the spokes.
   const discX = faceX - side * 0.042
-  const disc = new THREE.CylinderGeometry(0.195, 0.195, 0.024, 36)
+  const disc = new THREE.CylinderGeometry(0.195, 0.195, 0.024, radial)
   disc.rotateZ(Math.PI / 2)
   disc.translate(discX, 0, 0)
   const discGroove = new THREE.TorusGeometry(0.148, 0.0035, 6, 40)
@@ -166,12 +179,16 @@ function buildWheelGeometries(radius: number, width: number, side: 1 | -1, spoke
 /** Build one complete wheel. Reuses cached geometry for same-size wheels. */
 export function createWheelAssembly(mats: CarMaterialSet, opts: WheelOptions): WheelAssembly {
   const style = getWheelOption(opts.style)
-  const key = `${opts.radius.toFixed(3)}|${opts.width.toFixed(3)}|${opts.side}|${style.id}`
-  let geos = geometryCache.get(key)
-  if (!geos) {
-    geos = buildWheelGeometries(opts.radius, opts.width, opts.side, style.spokes)
-    geometryCache.set(key, geos)
+  const detail = opts.detail ?? 'high'
+  const key = `${opts.radius.toFixed(3)}|${opts.width.toFixed(3)}|${opts.side}|${style.id}|${detail}`
+  let cached = geometryCache.get(key)
+  if (cached) {
+    cached.users++
+  } else {
+    cached = { geos: buildWheelGeometries(opts.radius, opts.width, opts.side, style.spokes, detail), style: style.id, users: 1 }
+    geometryCache.set(key, cached)
   }
+  const geos = cached.geos
   const hub = new THREE.Group()
   const spin = new THREE.Group()
   hub.add(spin)
@@ -184,26 +201,44 @@ export function createWheelAssembly(mats: CarMaterialSet, opts: WheelOptions): W
   ): THREE.Mesh => {
     const m = new THREE.Mesh(geo, mat)
     m.castShadow = castShadow
+    // Wheel geometry is cached and shared by every car using the same size.
+    m.userData.sharedGeometry = true
     parent.add(m)
     return m
   }
   mesh(geos.tire, mats.tire)
   mesh(geos.barrel, mats.rimDark)
-  mesh(geos.lip, mats.machined)
-  mesh(geos.spokes, rimMaterial(style.id))
-  mesh(geos.lugs, mats.chrome, false)
-  mesh(geos.cap, mats.machined, false)
+  if (detail !== 'low') mesh(geos.lip, mats.machined)
+  const spokes = mesh(geos.spokes, rimMaterial(style.id))
+  spokes.userData.sharedMaterial = true
+  if (detail !== 'low') {
+    mesh(geos.lugs, mats.chrome, false)
+    mesh(geos.cap, mats.machined, false)
+  }
   mesh(geos.disc, mats.disc, false)
-  mesh(geos.discGroove, mats.steel, false)
-  mesh(geos.discHat, mats.steel, false)
+  if (detail !== 'low') {
+    mesh(geos.discGroove, mats.steel, false)
+    mesh(geos.discHat, mats.steel, false)
+  }
   const caliper = mesh(geos.caliper, mats.caliper, false, hub)
-  return { hub, spin, caliper }
+  return { hub, spin, caliper, cacheKey: key }
 }
 
-export function clearWheelGeometryCache(): void {
-  for (const g of geometryCache.values()) {
-    for (const geo of Object.values(g)) geo.dispose()
+/**
+ * Drop one user of a cached wheel. When the last car releases it, the shared
+ * geometry and rim material are disposed and removed from the cache.
+ */
+export function releaseWheelAssembly(key: string): void {
+  const cached = geometryCache.get(key)
+  if (!cached) return
+  cached.users--
+  if (cached.users > 0) return
+  geometryCache.delete(key)
+  for (const geo of Object.values(cached.geos)) geo.dispose()
+  for (const other of geometryCache.values()) {
+    if (other.style === cached.style) return
   }
-  geometryCache.clear()
+  rimMaterialCache.get(cached.style)?.dispose()
+  rimMaterialCache.delete(cached.style)
 }
 

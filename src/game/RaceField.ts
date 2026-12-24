@@ -8,6 +8,7 @@ import { RaceLine } from './RaceLine'
 import { NitroEffects } from './NitroEffects'
 import { Vehicle } from './Vehicle'
 import type { TrackData } from './trackData'
+import { AI_MODEL_CYCLES } from './vehicle/models'
 
 export interface MapMarker {
   x: number
@@ -45,6 +46,8 @@ export interface RaceFieldOptions {
   totalLaps?: number
   /** Replacement AI profiles (Career Mode difficulty). Defaults to AI_PROFILES. */
   profiles?: readonly AIProfile[]
+  /** Vehicle model ids for the AI cars, cycled per grid slot. Defaults to the GT models. */
+  vehicleIds?: readonly string[]
 }
 
 interface ProgressState {
@@ -111,8 +114,10 @@ export class RaceField {
       const side = k % 2 === 0 ? 1 : -1
       const offset = side * AI_TUNING.gridLateral
 
-      const vehicle = new Vehicle(physics, scene, anisotropy, false, false)
-      vehicle.model.applyIdentity(profile.color, profile.roundel, anisotropy)
+      const modelIds = options.vehicleIds ?? AI_MODEL_CYCLES.GT
+      const vehicleId = modelIds[k % modelIds.length]
+      const vehicle = new Vehicle(physics, scene, anisotropy, false, false, undefined, { vehicleId, lod: 'ai' })
+      vehicle.model.applyIdentity(profile.color, profile.roundel)
       vehicle.spawn(data, index)
       // Move from the centerline to the painted grid slot.
       const p = data.point(index, offset, CAR.spawnHeight, new THREE.Vector3())

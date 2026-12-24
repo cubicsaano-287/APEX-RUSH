@@ -33,6 +33,7 @@ import {
 import { getEffectiveVehicleTuning, getSelectedVehicle, getVehicleLook } from './vehicles/garage'
 import { getVehicleDefinition } from './vehicles/definitions'
 import { buildCareerAIProfiles } from './career/ai'
+import { AI_MODEL_CYCLES } from './vehicle/models'
 import {
   TRACK_COUNT,
   TRACK_LENGTH_M,
@@ -191,6 +192,7 @@ export class Game {
       true,
       true,
       vehicleTuning,
+      { vehicleId: selectedVehicle.id, lod: 'race' },
     )
     this.vehicle.spawn(this.data, 0)
     this.vehicle.steerScale = STEER_SCALE[tt ? DIFFICULTY_PRESETS[tt.difficulty].steering : settings.driving.steering]
@@ -208,8 +210,12 @@ export class Game {
       this.timeTrial
         ? { profiles: [] }
         : this.career
-          ? { totalLaps: this.career.totalLaps, profiles: buildCareerAIProfiles(this.career.ai) }
-          : {},
+          ? {
+              totalLaps: this.career.totalLaps,
+              profiles: buildCareerAIProfiles(this.career.ai),
+              vehicleIds: AI_MODEL_CYCLES[selectedVehicle.discipline],
+            }
+          : { vehicleIds: AI_MODEL_CYCLES[selectedVehicle.discipline] },
     )
 
     this.nitro = new NitroSystem(vehicleTuning.nitroCapacityMul, vehicleTuning.nitroRegenMul)
@@ -809,7 +815,9 @@ export class Game {
     this.state = 'finished'
     this.nitro.cancel()
     this.hud.setCountdown(null)
-    this.ttGhost?.hide()
+    // Ghost is hidden for the results screen; free its model resources.
+    this.ttGhost?.dispose()
+    this.ttGhost = null
     if (this.paused) {
       this.paused = false
       this.hud.setPaused(false)

@@ -20,7 +20,9 @@ export class CarShowroom {
   private readonly renderer: THREE.WebGLRenderer
   private readonly scene: THREE.Scene
   private readonly camera: THREE.PerspectiveCamera
-  private readonly car: CarModel
+  private car: CarModel
+  private carId: string
+  private readonly anisotropy: number
   private readonly turntable = new THREE.Group()
   private readonly envTarget: THREE.WebGLRenderTarget
 
@@ -69,14 +71,10 @@ export class CarShowroom {
     pmrem.dispose()
 
     this.buildStudio()
-    const anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy())
+    this.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy())
     const look = getVehicleLook(getSelectedVehicleId())
-    this.car = new CarModel(anisotropy, {
-      number: look.number,
-      paint: look.paint,
-      wheels: look.wheels,
-      spotlights: false,
-    })
+    this.carId = look.id
+    this.car = this.createCar(look)
     this.turntable.add(this.car.root)
     this.car.root.position.y = CAR_GROUND_Y
     this.turntable.rotation.y = this.rotation
@@ -99,11 +97,37 @@ export class CarShowroom {
     this.car.setWheels(style)
   }
 
-  /** Show a vehicle look (paint, wheels, race number). */
+  /** Build a showroom model for a vehicle look. */
+  private createCar(look: VehicleLook): CarModel {
+    return new CarModel(this.anisotropy, {
+      vehicleId: look.id,
+      lod: 'showroom',
+      number: look.number,
+      paint: look.paint,
+      wheels: look.wheels,
+      spotlights: false,
+    })
+  }
+
+  /** Swap the showroom car to another vehicle body model. */
+  private rebuildCar(look: VehicleLook): void {
+    // dispose() removes the old model from the turntable and frees its GPU resources.
+    this.car.dispose()
+    this.car = this.createCar(look)
+    this.turntable.add(this.car.root)
+    this.car.root.position.y = CAR_GROUND_Y
+    this.carId = look.id
+  }
+
+  /** Show a vehicle look (model, paint, wheels, race number). */
   applyLook(look: VehicleLook, resetRotation = false): void {
-    this.car.setPaint(look.paint)
-    this.car.setWheels(look.wheels)
-    this.car.setNumber(look.number)
+    if (look.id !== this.carId) {
+      this.rebuildCar(look)
+    } else {
+      this.car.setPaint(look.paint)
+      this.car.setWheels(look.wheels)
+      this.car.setNumber(look.number)
+    }
     if (resetRotation) {
       this.rotation = -0.62
       this.spinVelocity = 0

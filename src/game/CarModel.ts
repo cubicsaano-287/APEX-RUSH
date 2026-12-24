@@ -3,7 +3,10 @@ import { CAR, PALETTE } from './config'
 import { createRoundelTexture } from './textures'
 import { createCarMaterials, type CarMaterialSet } from './vehicle/CarMaterials'
 import { curveValue, extrudePlan, extrudeSide, loftSurface, mergeAll, placed, roundedPlate } from './vehicle/CarGeometry'
-import { createWheelAssembly } from './vehicle/WheelAssembly'
+import { createWheelAssembly, releaseWheelAssembly } from './vehicle/WheelAssembly'
+import { buildVehicleBody } from './vehicle/bodies'
+import { beamMatrix, GeometryBatch, transformMatrix, type BodyContext, type CarLod, type Vec3 } from './vehicle/bodies/types'
+import { DEFAULT_MODEL_ID, getVehicleModelSpec, type VehicleModelSpec } from './vehicle/models'
 import type { WheelStyleId } from './vehicles/types'
 
 export interface CarModelOptions {
@@ -15,6 +18,10 @@ export interface CarModelOptions {
   wheels?: WheelStyleId
   /** Add real spotlights for the main car. Opponents use glow only. */
   spotlights?: boolean
+  /** Garage vehicle id that selects the body model (default Kestrel 07). */
+  vehicleId?: string
+  /** Detail level: showroom, race (player) or ai (opponents). */
+  lod?: CarLod
 }
 
 const WHEEL_Y = -0.16
@@ -132,9 +139,20 @@ function archCurvePoints(side: number, arch: { z: number; r: number }): Array<[n
 export class CarModel {
   readonly root = new THREE.Group()
   readonly tilt = new THREE.Group()
+  /** Vehicle id used to select the body model. */
+  readonly vehicleId: string
+  /** Detail level of this model. */
+  readonly lod: CarLod
+  /** Exhaust tip positions in car space (shared with the nitro effects). */
+  readonly exhausts: readonly Vec3[]
 
   private readonly mats: CarMaterialSet
   private readonly anisotropy: number
+  private readonly spec: VehicleModelSpec
+  private readonly wheelWidth: { front: number; rear: number }
+  private readonly suspGroups: THREE.Group[] = []
+  private readonly wheelKeys: string[] = []
+  private roundelShared: THREE.MeshStandardMaterial | null = null
   private readonly hubs: THREE.Group[] = []
   private readonly spins: THREE.Group[] = []
   private roundelNumber: string
@@ -145,18 +163,118 @@ export class CarModel {
 
   constructor(anisotropy: number, options: CarModelOptions = {}) {
     this.anisotropy = anisotropy
+    this.vehicleId = options.vehicleId ?? DEFAULT_MODEL_ID
+    this.lod = options.lod ?? 'race'
+    this.spec = getVehicleModelSpec(this.vehicleId)
     this.roundelNumber = options.number ?? '07'
     this.wheelStyle = options.wheels ?? 'classic'
-    this.mats = createCarMaterials(anisotropy, options.paint ?? PALETTE.paint)
+    this.exhausts = this.spec.exhausts
+    this.wheelWidth = this.spec.wheelWidth
+    this.mats = createCarMaterials(anisotropy, options.paint ?? PALETTE.paint, this.spec.accent, this.spec.accentAlt)
     this.root.add(this.tilt)
-    this.buildShell()
-    this.buildCanopy()
-    this.buildFront()
-    if (options.spotlights !== false) this.buildHeadlights()
-    this.buildSides(anisotropy)
-    this.buildRear()
+    if (this.spec.body === 'kestrel') {
+      this.buildShell()
+      this.buildCanopy()
+      this.buildFront()
+      if (options.spotlights !== false) this.buildHeadlights()
+      this.buildSides()
+      this.buildRear()
+    } else {
+      this.buildGeneratedBody()
+      if (options.spotlights !== false) this.buildHeadlights()
+    }
     this.buildWheels()
     this.updateWheels(0, [CAR.suspensionRest, CAR.suspensionRest, CAR.suspensionRest, CAR.suspensionRest], [0, 0, 0, 0])
+  }
+
+  /** Build a batched body from the new body builder registry. */
+  private buildGeneratedBody(): void {
+    const bodyBatch = new GeometryBatch()
+    const suspBatches: GeometryBatch[] = this.spec.suspension
+      ? CAR.wheels.map(() => new GeometryBatch())
+      : []
+    const ctx: BodyContext = {
+      mats: this.mats,
+      lod: this.lod,
+      detailed: this.lod !== 'ai',
+      exhausts: this.exhausts,
+      anisotropy: this.anisotropy,
+      add: (geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, scale = 1, castShadow = true) => {
+        bodyBatch.add(geo, mat, transformMatrix(x, y, z, rx, ry, rz, scale), castShadow)
+      },
+      addM: (geo, mat, matrix, castShadow = true) => {
+        bodyBatch.add(geo, mat, matrix, castShadow)
+      },
+      beam: (a, b, thick, mat, depth = thick) => {
+        bodyBatch.add(new THREE.BoxGeometry(1, 1, 1), mat, beamMatrix(a, b, thick, depth))
+      },
+      tube: (points, radius, mat, radial = 6, tubular = 16) => {
+        const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(p[0], p[1], p[2])))
+        bodyBatch.add(new THREE.TubeGeometry(curve, tubular, radius, radial, false), mat, new THREE.Matrix4())
+      },
+      addRoundel: (x, y, z, rotY, radius, rotX = 0, rotZ = 0, aspect = 1) => {
+        this.addRoundelMesh(x, y, z, rotY, radius, rotX, rotZ, aspect)
+      },
+      addSuspension: (wheelIndex, geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => {
+        suspBatches[wheelIndex]?.add(geo, mat, transformMatrix(x, y, z, rx, ry, rz))
+      },
+      beamSuspension: (wheelIndex, a, b, thick, mat, depth = thick) => {
+        suspBatches[wheelIndex]?.add(new THREE.BoxGeometry(1, 1, 1), mat, beamMatrix(a, b, thick, depth))
+      },
+    }
+    buildVehicleBody(this.spec.body, ctx)
+    bodyBatch.commit(this.tilt)
+    for (const batch of suspBatches) {
+      const group = new THREE.Group()
+      batch.commit(group)
+      this.root.add(group)
+      this.suspGroups.push(group)
+    }
+  }
+
+  /** Shared roundel material and mesh for generated bodies. */
+  private addRoundelMesh(x: number, y: number, z: number, rotY: number, radius: number, rotX: number, rotZ: number, aspect: number): void {
+    if (!this.roundelShared) {
+      this.roundelShared = new THREE.MeshStandardMaterial({
+        map: createRoundelTexture(this.anisotropy, this.roundelNumber),
+        transparent: true,
+        roughness: 0.55,
+        metalness: 0.0,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      })
+      this.roundelMaterials.push(this.roundelShared)
+    }
+    const seg = this.lod === 'showroom' ? 36 : this.lod === 'race' ? 24 : 12
+    const mesh = new THREE.Mesh(new THREE.CircleGeometry(radius, seg), this.roundelShared)
+    mesh.position.set(x, y, z)
+    mesh.rotation.set(rotX, rotY, rotZ)
+    mesh.scale.set(1, aspect, 1)
+    this.tilt.add(mesh)
+  }
+
+  /** Free the body geometry, materials and textures of this model. */
+  dispose(): void {
+    this.root.removeFromParent()
+    const materials = new Set<THREE.Material>()
+    this.root.traverse((obj) => {
+      const mesh = obj as THREE.Mesh
+      if (!mesh.isMesh) return
+      // Wheel geometry is shared through the wheel cache and released below.
+      if (!mesh.userData.sharedGeometry) mesh.geometry?.dispose()
+      const mat = mesh.material
+      if (Array.isArray(mat)) mat.forEach((m) => materials.add(m))
+      else if (mat) materials.add(mat)
+    })
+    for (const mat of materials) {
+      // Shared rim materials stay alive until their last wheel is released.
+      if (mat.userData.sharedMaterial) continue
+      ;(mat as THREE.Material & { map?: THREE.Texture | null }).map?.dispose()
+      mat.dispose()
+    }
+    for (const key of this.wheelKeys) releaseWheelAssembly(key)
+    this.wheelKeys.length = 0
   }
 
   private add(
@@ -377,12 +495,12 @@ export class CarModel {
     }
   }
 
-  /** Two forward spotlights that light the road at night and in dark rain. */
+  /** Forward spotlights that light the road at night and in dark rain. */
   private buildHeadlights(): void {
-    for (const side of [-1, 1] as const) {
+    for (const s of this.spec.spots) {
       const spot = new THREE.SpotLight(0xfff2d8, 0, 72, 0.5, 0.62, 1.5)
-      spot.position.set(side * 0.58, 0.42, 1.85)
-      spot.target.position.set(side * 0.22, -0.65, 24)
+      spot.position.set(s.x, s.y, s.z)
+      spot.target.position.set(s.tx, s.ty, s.tz)
       this.root.add(spot)
       this.root.add(spot.target)
       this.spots.push(spot)
@@ -400,7 +518,7 @@ export class CarModel {
   }
 
   // ---------------------------------------------------------------- sides
-  private buildSides(anisotropy: number): void {
+  private buildSides(): void {
     // Carbon side skirts with a small upswept end blade.
     for (const side of [-1, 1] as const) {
       const pts: Array<[number, number]> = [
@@ -455,7 +573,7 @@ export class CarModel {
 
       // Door roundel.
       const roundelMat = new THREE.MeshStandardMaterial({
-        map: createRoundelTexture(anisotropy, this.roundelNumber),
+        map: createRoundelTexture(this.anisotropy, this.roundelNumber),
         transparent: true,
         roughness: 0.55,
         metalness: 0.0,
@@ -567,13 +685,15 @@ export class CarModel {
       const side: 1 | -1 = w.x >= 0 ? 1 : -1
       const wheel = createWheelAssembly(this.mats, {
         radius: CAR.wheelRadius,
-        width: w.front ? 0.245 : 0.285,
+        width: w.front ? this.wheelWidth.front : this.wheelWidth.rear,
         side,
         style: this.wheelStyle,
+        detail: this.lod === 'ai' ? 'low' : 'high',
       })
       this.root.add(wheel.hub)
       this.hubs.push(wheel.hub)
       this.spins.push(wheel.spin)
+      this.wheelKeys.push(wheel.cacheKey)
     })
   }
 
@@ -606,22 +726,17 @@ export class CarModel {
     for (const hub of this.hubs) this.root.remove(hub)
     this.hubs.length = 0
     this.spins.length = 0
+    for (const key of this.wheelKeys) releaseWheelAssembly(key)
+    this.wheelKeys.length = 0
     this.wheelStyle = style
     this.buildWheels()
     this.updateWheels(0, [CAR.suspensionRest, CAR.suspensionRest, CAR.suspensionRest, CAR.suspensionRest], [0, 0, 0, 0])
   }
 
   /** Recolour the body and side roundels for an opponent car. */
-  applyIdentity(paintColor: number, numberText: string, anisotropy: number): void {
-    this.mats.paint.color.setHex(paintColor)
-    this.roundelNumber = numberText
-    const tex = createRoundelTexture(anisotropy, numberText)
-    for (const mat of this.roundelMaterials) {
-      const old = mat.map
-      mat.map = tex
-      mat.needsUpdate = true
-      old?.dispose()
-    }
+  applyIdentity(paintColor: number, numberText: string): void {
+    this.setPaint(paintColor)
+    this.setNumber(numberText)
   }
 
   /** Apply suspension travel, steering and spin reported by the physics controller. */
@@ -629,9 +744,12 @@ export class CarModel {
     for (let i = 0; i < CAR.wheels.length; i++) {
       const w = CAR.wheels[i]
       const hub = this.hubs[i]
-      hub.position.set(w.x, CAR.wheelConnY - suspLengths[i], w.z)
+      const hubY = CAR.wheelConnY - suspLengths[i]
+      hub.position.set(w.x, hubY, w.z)
       hub.rotation.y = w.front ? steer : 0
       this.spins[i].rotation.x = rotations[i]
+      const susp = this.suspGroups[i]
+      if (susp) susp.position.set(w.x, hubY, w.z)
     }
   }
 

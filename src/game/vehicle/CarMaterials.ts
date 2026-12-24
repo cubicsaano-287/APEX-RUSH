@@ -4,6 +4,10 @@ import { createCarbonTexture } from '../textures'
 
 export interface CarMaterialSet {
   paint: THREE.MeshPhysicalMaterial
+  /** Fixed secondary livery colour (accent stripes, wing endplates). */
+  accent: THREE.MeshPhysicalMaterial
+  /** Fixed third livery colour (contrast panels). */
+  accentAlt: THREE.MeshPhysicalMaterial
   cream: THREE.MeshPhysicalMaterial
   carbon: THREE.MeshStandardMaterial
   matte: THREE.MeshStandardMaterial
@@ -27,7 +31,12 @@ export interface CarMaterialSet {
 }
 
 /** Shared material set for the car builder. Future cars can reuse or extend it. */
-export function createCarMaterials(anisotropy: number, paintColor: number = PALETTE.paint): CarMaterialSet {
+export function createCarMaterials(
+  anisotropy: number,
+  paintColor: number = PALETTE.paint,
+  accentColor: number = PALETTE.cream,
+  accentAltColor: number = PALETTE.carbon,
+): CarMaterialSet {
   const carbonMap = createCarbonTexture(anisotropy)
   return {
     paint: new THREE.MeshPhysicalMaterial({
@@ -37,6 +46,22 @@ export function createCarMaterials(anisotropy: number, paintColor: number = PALE
       clearcoat: 1.0,
       clearcoatRoughness: 0.035,
       envMapIntensity: 1.55,
+    }),
+    accent: new THREE.MeshPhysicalMaterial({
+      color: accentColor,
+      metalness: 0.42,
+      roughness: 0.28,
+      clearcoat: 0.9,
+      clearcoatRoughness: 0.09,
+      envMapIntensity: 1.25,
+    }),
+    accentAlt: new THREE.MeshPhysicalMaterial({
+      color: accentAltColor,
+      metalness: 0.5,
+      roughness: 0.32,
+      clearcoat: 0.7,
+      clearcoatRoughness: 0.14,
+      envMapIntensity: 1.1,
     }),
     cream: new THREE.MeshPhysicalMaterial({
       color: PALETTE.cream,

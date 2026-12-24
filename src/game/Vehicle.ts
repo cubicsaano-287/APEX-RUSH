@@ -5,6 +5,7 @@ import { CarModel } from './CarModel'
 import type { Input } from './Input'
 import type { TrackData } from './trackData'
 import type { EffectiveVehicleTuning, VehicleTuning } from './vehicles/types'
+import type { CarLod } from './vehicle/bodies/types'
 import { withTuningDefaults } from './vehicles/upgrades'
 import { Gearbox } from './gearbox'
 import { clamp, lerp, smooth } from './utils'
@@ -72,6 +73,7 @@ export class Vehicle {
     contactEvents = false,
     spotlights = true,
     tuning?: VehicleTuning | EffectiveVehicleTuning,
+    visual?: { vehicleId?: string; lod?: CarLod },
   ) {
     this.tuning = withTuningDefaults(tuning ?? DEFAULT_TUNING)
     this.body = world.createRigidBody(
@@ -119,7 +121,7 @@ export class Vehicle {
       this.controller.setWheelSideFrictionStiffness(i, 1.0)
     }
 
-    this.model = new CarModel(anisotropy, { spotlights })
+    this.model = new CarModel(anisotropy, { spotlights, vehicleId: visual?.vehicleId, lod: visual?.lod })
     scene.add(this.model.root)
   }
 

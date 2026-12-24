@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import type { Vehicle } from './Vehicle'
 
 const MAX_PARTICLES = 96
-const EXHAUSTS = [
+const DEFAULT_EXHAUSTS = [
   { x: -0.25, y: -0.175, z: -2.04 },
   { x: 0.25, y: -0.175, z: -2.04 },
 ]
@@ -73,6 +73,7 @@ function makeGlowTexture(): THREE.Texture {
  */
 export class NitroEffects {
   private readonly vehicle: Vehicle
+  private readonly exhausts: Array<{ x: number; y: number; z: number }>
   private readonly root = new THREE.Group()
   private readonly flameOuter: THREE.Mesh[] = []
   private readonly flameInner: THREE.Mesh[] = []
@@ -96,6 +97,9 @@ export class NitroEffects {
 
   constructor(vehicle: Vehicle, scene: THREE.Scene, strongLight = false) {
     this.vehicle = vehicle
+    // Flames sit at the exhaust tips of the car's body model.
+    const tips = vehicle.model.exhausts.map(([x, y, z]) => ({ x, y, z }))
+    this.exhausts = tips.length > 0 ? tips : DEFAULT_EXHAUSTS
     this.lightGain = strongLight ? 10 : 5
     this.lightOn = strongLight
     this.outerMat = new THREE.MeshBasicMaterial({
@@ -121,7 +125,7 @@ export class NitroEffects {
     innerGeo.rotateX(-Math.PI / 2)
     innerGeo.translate(0, 0, -0.32)
 
-    for (const ex of EXHAUSTS) {
+    for (const ex of this.exhausts) {
       const outer = new THREE.Mesh(outerGeo, this.outerMat)
       outer.position.set(ex.x, ex.y, ex.z)
       outer.visible = false
@@ -196,8 +200,8 @@ export class NitroEffects {
     const v = this.vehicle
     const p = this.particles[this.cursor]
     this.cursor = (this.cursor + 1) % MAX_PARTICLES
-    const ex = EXHAUSTS[this.emitSide]
-    this.emitSide = (this.emitSide + 1) % EXHAUSTS.length
+    const ex = this.exhausts[this.emitSide]
+    this.emitSide = (this.emitSide + 1) % this.exhausts.length
     this.tmp.set(ex.x, ex.y, ex.z).applyQuaternion(v.quaternion).add(v.position)
     const fx = Math.sin(v.yawAngle)
     const fz = Math.cos(v.yawAngle)
@@ -241,7 +245,7 @@ export class NitroEffects {
     // Exhaust cones and rear light.
     const show = p > 0.025
     const flicker = 0.84 + 0.16 * Math.sin(this.time * 46) + 0.05 * Math.sin(this.time * 113)
-    for (let i = 0; i < EXHAUSTS.length; i++) {
+    for (let i = 0; i < this.exhausts.length; i++) {
       const outer = this.flameOuter[i]
       const inner = this.flameInner[i]
       outer.visible = show

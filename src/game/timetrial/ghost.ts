@@ -185,8 +185,10 @@ export class GhostCar {
   private enabled = true
   private visible = false
 
-  constructor(scene: THREE.Scene, anisotropy: number, look: Pick<VehicleLook, 'paint' | 'number' | 'wheels'>) {
+  constructor(scene: THREE.Scene, anisotropy: number, look: Pick<VehicleLook, 'id' | 'paint' | 'number' | 'wheels'>) {
     this.model = new CarModel(anisotropy, {
+      vehicleId: look.id,
+      lod: 'race',
       paint: look.paint,
       number: look.number,
       wheels: look.wheels,
@@ -210,6 +212,8 @@ export class GhostCar {
       const hit = cache.get(source)
       if (hit) return hit
       const mat = source.clone() as THREE.MeshStandardMaterial
+      // The clone owns its resources; do not inherit shared-material flags.
+      mat.userData = {}
       if (mat.color) mat.color.setHex(GHOST_TINT)
       if (mat.emissive) {
         mat.emissive.setHex(0x1d6f8a)
@@ -281,15 +285,10 @@ export class GhostCar {
     this.visible = false
   }
 
+  /** Remove the ghost from the scene and free its model resources. */
   dispose(): void {
-    this.model.root.removeFromParent()
-    this.model.root.traverse((obj) => {
-      const mesh = obj as THREE.Mesh
-      if (!mesh.isMesh) return
-      mesh.geometry?.dispose()
-      const mat = mesh.material
-      if (Array.isArray(mat)) mat.forEach((m) => m.dispose())
-      else mat?.dispose()
-    })
+    this.track = null
+    this.hide()
+    this.model.dispose()
   }
 }
