@@ -8,6 +8,12 @@ export interface TimeTrialReference {
   pbSectorCumMs: [number, number, number] | null
   sectorBestMs: [number | null, number | null, number | null]
   ghost: GhostTrack | null
+  /** Optional rival ghost for live pace comparison. Personal best logic is unchanged. */
+  paceGhost?: GhostTrack | null
+  /** Cumulative sector times of the rival ghost (null when unknown). */
+  paceCumMs?: [number, number, number] | null
+  /** Short display name of the rival. */
+  paceName?: string | null
 }
 
 export const EMPTY_TIME_TRIAL_REFERENCE: TimeTrialReference = {
@@ -141,6 +147,28 @@ export class TimeTrialTiming {
     return this.reference
   }
 
+  /** True when a rival ghost is the live pace reference. */
+  get hasRivalPace(): boolean {
+    return !!this.reference.paceGhost
+  }
+
+  /** Label for the live gap indicator. */
+  get deltaLabel(): string {
+    const ref = this.reference
+    if (ref.paceGhost) {
+      const name = (ref.paceName ?? 'RIVAL').toUpperCase().slice(0, 12)
+      return `GAP TO ${name}`
+    }
+    return 'GAP TO PB'
+  }
+
+  /** Cumulative sector times of whichever ghost is the live reference. */
+  private referenceCum(): [number, number, number] | null {
+    const ref = this.reference
+    if (ref.paceGhost) return ref.paceCumMs ?? null
+    return ref.pbSectorCumMs
+  }
+
   setReference(reference: TimeTrialReference): void {
     this.reference = reference
   }
@@ -259,7 +287,8 @@ export class TimeTrialTiming {
     const roundedSplit = Math.max(0, Math.round(splitMs))
     this.sectorTimes[sector - 1] = roundedSplit
     const ref = this.reference
-    const deltaMs = valid && ref.pbSectorCumMs ? roundedSplit - ref.pbSectorCumMs[sector - 1] : null
+    const refCum = this.referenceCum()
+    const deltaMs = valid && refCum ? roundedSplit - refCum[sector - 1] : null
     const best = ref.sectorBestMs[sector - 1]
     const isSectorBest = valid && (best === null || sectorMs < best)
     if (valid) this.lastSectorDelta = deltaMs
@@ -293,9 +322,10 @@ export class TimeTrialTiming {
     const cum2 = this.sectorTimes[1] ?? 0
     const sectorMs: [number, number, number] | null =
       cum1 > 0 && cum2 > cum1 && lapMsFinal > cum2 ? [cum1, cum2 - cum1, lapMsFinal - cum2] : null
+    const refCum = this.referenceCum()
     const sectorDeltaMs: [number | null, number | null, number | null] =
-      valid && ref.pbSectorCumMs
-        ? [cum1 - ref.pbSectorCumMs[0], cum2 - ref.pbSectorCumMs[1], lapMsFinal - ref.pbSectorCumMs[2]]
+      valid && refCum
+        ? [cum1 - refCum[0], cum2 - refCum[1], lapMsFinal - refCum[2]]
         : [null, null, null]
     const isPersonalBest = valid && (ref.personalBestMs === null || lapMsFinal < ref.personalBestMs)
     const isSessionBest = valid && (this.sessionBest === null || lapMsFinal < this.sessionBest)
@@ -339,18 +369,23 @@ export class TimeTrialTiming {
   }
 
   /**
-   * Live gap to personal-best pace. Negative means faster than the personal
-   * best at this point of the lap. Falls back to the last sector split when
-   * no ghost recording exists.
+   * Live gap to the reference pace (rival ghost when selected, otherwise the
+   * personal-best ghost or sector splits). Negative means faster than the
+   * reference at this point of the lap.
    */
   liveDeltaMs(nowMs: number, trackIndex: number): number | null {
     if (!this.active || this.finished) return null
     if (this.currentInvalid) return null
     const ref = this.reference
-    if (ref.personalBestMs === null) return null
     const elapsed = Math.max(0, nowMs - this.lapStartMs)
+    const idx = Math.max(0, Math.min(this.count - 1, trackIndex))
+    if (ref.paceGhost) {
+      const t = ghostTimeAtProgress(ref.paceGhost, idx)
+      return t !== null ? Math.round(elapsed - t) : null
+    }
+    if (ref.personalBestMs === null) return null
     if (ref.ghost) {
-      const t = ghostTimeAtProgress(ref.ghost, Math.max(0, Math.min(this.count - 1, trackIndex)))
+      const t = ghostTimeAtProgress(ref.ghost, idx)
       if (t !== null) return Math.round(elapsed - t)
     }
     return this.lastSectorDelta

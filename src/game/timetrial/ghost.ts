@@ -77,14 +77,27 @@ const GHOST_TINT = 0x8fe8ff
  * touch the player's car or change the simulation. Position and yaw come only
  * from the recorded personal-best lap.
  */
+type GhostLook = Pick<VehicleLook, 'id' | 'paint' | 'number' | 'wheels'>
+
 export class GhostCar {
-  private readonly model: CarModel
+  private readonly scene: THREE.Scene
+  private readonly anisotropy: number
+  private lookKey = ''
+  private model: CarModel
   private track: GhostTrack | null = null
   private enabled = true
   private visible = false
 
-  constructor(scene: THREE.Scene, anisotropy: number, look: Pick<VehicleLook, 'id' | 'paint' | 'number' | 'wheels'>) {
-    this.model = new CarModel(anisotropy, {
+  constructor(scene: THREE.Scene, anisotropy: number, look: GhostLook) {
+    this.scene = scene
+    this.anisotropy = anisotropy
+    this.model = this.createModel(look)
+  }
+
+  /** Build one ghost model for a car look, tinted and translucent. */
+  private createModel(look: GhostLook): CarModel {
+    this.lookKey = `${look.id}|${look.paint}|${look.number}|${look.wheels}`
+    const model = new CarModel(this.anisotropy, {
       vehicleId: look.id,
       lod: 'race',
       paint: look.paint,
@@ -92,10 +105,26 @@ export class GhostCar {
       wheels: look.wheels,
       spotlights: false,
     })
+    this.model = model
     this.applyGhostLook()
-    this.model.root.visible = false
-    this.model.root.renderOrder = 3
-    scene.add(this.model.root)
+    model.root.visible = false
+    model.root.renderOrder = 3
+    this.scene.add(model.root)
+    return model
+  }
+
+  /**
+   * Change the displayed car body, e.g. to show the recorded vehicle of a
+   * downloaded rival ghost. Reuses the same ghost tint and current pose.
+   */
+  setLook(look: GhostLook): void {
+    const key = `${look.id}|${look.paint}|${look.number}|${look.wheels}`
+    if (key === this.lookKey) return
+    const wasVisible = this.model.root.visible
+    this.scene.remove(this.model.root)
+    this.model.dispose()
+    this.createModel(look)
+    this.model.root.visible = wasVisible
   }
 
   private applyGhostLook(): void {

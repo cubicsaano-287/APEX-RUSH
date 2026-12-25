@@ -1,0 +1,25 @@
+# Local development and integration tests for the Season 1 online API.
+# Run: npx wrangler dev --port 8787 --local
+#
+# The ids and bucket names below are local placeholders only. The deployed
+# Freebuff Sites project binds its own D1 database (DB) and R2 bucket (FILES)
+# in the hosting environment; no credentials live in this repository.
+
+name = "apex-rush-online-local"
+main = "server/worker.ts"
+compatibility_date = "2026-10-01"
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "apex-rush-local"
+database_id = "00000000-0000-0000-0000-000000000000"
+
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "apex-rush-local"

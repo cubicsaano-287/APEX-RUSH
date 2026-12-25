@@ -29,6 +29,8 @@ const mockWindow = {
   location: { search: '', href: 'http://localhost/' },
   addEventListener: () => {},
   removeEventListener: () => {},
+  setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
+  clearTimeout: (id: number) => clearTimeout(id as unknown as ReturnType<typeof setTimeout>),
 }
 ;(globalThis as unknown as { window: unknown }).window = mockWindow
 
@@ -895,6 +897,274 @@ section('AI difficulty presets')
   // not alter championship AI.
   const careerAi = careerAiMod.buildCareerAIProfiles({ grip: 0.8, brake: 0.8, pace: 0.9, consistency: 0.7, aggression: 0.5, defend: 0.5, nitro: 0.5 } as never)
   ok(careerAi.length === 4 && careerAi.every((p) => p.career?.corner === 0.8 && p.career?.top === 0.9), 'Career rivals still use the championship overlay')
+}
+
+// ---------------------------------------------- Season 1 online features
+
+section('Season 1 online: catalogue sync')
+const validateMod = await import('../online/validate')
+const onlineCatalog = await import('../online/catalog')
+const trackMetaMod = await import('../online/trackMeta')
+const onlineClient = await import('../game/timetrial/online')
+const trackMod = await import('../game/trackData')
+const ghostTrackMod = await import('../game/timetrial/ghostTrack')
+{
+  eq(onlineCatalog.ONLINE_CIRCUITS.length, circuitsMod.CIRCUITS.length, 'online catalogue lists every circuit')
+  for (const c of circuitsMod.CIRCUITS) {
+    const oc = onlineCatalog.getOnlineCircuit(c.id)
+    ok(!!oc, `online catalogue has circuit ${c.id}`)
+    if (!oc) continue
+    eq(oc.name, c.name, `${c.id} name matches`)
+    eq(oc.layoutId, c.layoutId, `${c.id} layout matches`)
+    const live = trackMod.getTrackData(c.layoutId)
+    near(oc.lengthM, Math.round(live.totalLength * 100) / 100, 0.011, `${c.id} length matches live track data`)
+    eq(oc.count, live.count, `${c.id} sample count matches`)
+    near(oc.halfWidth, live.halfWidth, 0.001, `${c.id} half width matches`)
+    near(oc.minX, live.bounds.min.x, 0.06, `${c.id} minX matches`)
+    near(oc.maxX, live.bounds.max.x, 0.06, `${c.id} maxX matches`)
+    near(oc.minZ, live.bounds.min.y, 0.06, `${c.id} minZ matches`)
+    near(oc.maxZ, live.bounds.max.y, 0.06, `${c.id} maxZ matches`)
+    const meta = trackMetaMod.TRACK_META[c.layoutId]
+    ok(!!meta && meta.id === c.layoutId, `${c.id} track meta exists`)
+  }
+  eq(onlineCatalog.ONLINE_VEHICLES.length, defsMod.VEHICLE_DEFINITIONS.length, 'online catalogue lists every vehicle')
+  for (const v of defsMod.VEHICLE_DEFINITIONS) {
+    const ov = onlineCatalog.getOnlineVehicle(v.id)
+    ok(!!ov, `online catalogue has vehicle ${v.id}`)
+    if (!ov) continue
+    eq(ov.name, v.name, `${v.id} name matches`)
+    eq(ov.tier, v.tier, `${v.id} tier matches`)
+    eq(ov.discipline, v.discipline, `${v.id} class matches`)
+  }
+  eq(onlineCatalog.MAX_TUNE_POINTS, upgradesMod.UPGRADE_CATEGORY_IDS.length * upgradesMod.MAX_UPGRADE_LEVEL, 'max tune points match upgrade data')
+}
+
+section('Season 1 online: submission validation')
+{
+  // Build a legal ghost that follows the real circuit centreline at a given speed.
+  const makeGhost = (circuitId: string, speedMs: number, sampleMs = 50) => {
+    const circuit = circuitsMod.getCircuit(circuitId)!
+    const data = trackMod.getTrackData(circuit.layoutId)
+    const lapMs = Math.round((data.totalLength / speedMs) * 1000)
+    const frames: number[] = []
+    for (let t = 0; t <= lapMs; t += sampleMs) {
+      const progress = Math.min(data.count, (speedMs * (t / 1000) * data.count) / data.totalLength)
+      const i0 = Math.floor(progress) % data.count
+      const i1 = (i0 + 1) % data.count
+      const frac = progress - Math.floor(progress)
+      const a0 = data.points[i0]
+      const a1 = data.points[i1]
+      const px = a0.x + (a1.x - a0.x) * frac
+      const pz = a0.z + (a1.z - a0.z) * frac
+      const idx = Math.round(progress) % data.count
+      frames.push(Math.round(t), Math.round(px * 100), 20, Math.round(pz * 100), Math.round(data.yawAt(idx) * 1000), idx)
+    }
+    return { lapMs, ghost: { v: 1, durationMs: lapMs, sampleMs, frames } }
+  }
+  const payload = (circuitId: string, vehicleId: string, lapMs: number, ghost: unknown, sectors?: number[]) => ({
+    circuitId,
+    vehicleId,
+    lapMs,
+    sectors: sectors ?? [Math.round(lapMs / 3), Math.round(lapMs / 3), lapMs - 2 * Math.round(lapMs / 3)],
+    tune: 4,
+    ghost,
+  })
+
+  const good = makeGhost('coastal', 40)
+  const v1 = validateMod.validateSubmission(payload('coastal', 'apex-gp', good.lapMs, good.ghost))
+  ok(v1.ok, 'valid lap and ghost pass validation')
+  if (v1.ok) {
+    eq(v1.status, 'verified', 'valid lap is verified')
+    eq(v1.flags.length, 0, 'valid lap has no flags')
+    eq(v1.submission.tier, 'S', 'server derives tier from the vehicle catalogue')
+    eq(v1.submission.discipline, 'OPEN WHEEL', 'server derives class from the vehicle catalogue')
+    eq(v1.submission.tune, 4, 'valid tune is kept')
+  }
+  // Flagged, not rejected: same circuit driven faster than a real car can average.
+  const fast = makeGhost('coastal', 84)
+  const vFast = validateMod.validateSubmission(payload('coastal', 'apex-gp', fast.lapMs, fast.ghost))
+  ok(vFast.ok, 'implausibly fast but well-formed lap is stored')
+  if (vFast.ok) {
+    eq(vFast.status, 'flagged', 'implausibly fast lap is flagged')
+    ok(vFast.flags.includes('IMPLAUSIBLE_PACE'), 'implausible pace flag is set')
+  }
+
+  const rej = (raw: unknown, code: string, label: string): void => {
+    const v = validateMod.validateSubmission(raw)
+    ok(!v.ok, `${label}: rejected`)
+    if (!v.ok) eq(v.code, code, `${label}: expected ${code}`)
+  }
+  rej(null, 'INVALID_BODY', 'null body')
+  rej('lap', 'INVALID_BODY', 'string body')
+  rej(payload('atlantis', 'apex-gp', good.lapMs, good.ghost), 'INVALID_CIRCUIT', 'unknown circuit')
+  rej(payload('coastal', 'rocket-99', good.lapMs, good.ghost), 'INVALID_VEHICLE', 'unknown vehicle')
+  rej(payload('coastal', 'apex-gp', 5000, good.ghost, [1666, 1667, 1667]), 'IMPOSSIBLE_TIME', 'impossible lap time')
+  rej(payload('coastal', 'apex-gp', 999999, good.ghost), 'INVALID_LAP_TIME', 'lap time above the maximum')
+  rej(payload('coastal', 'apex-gp', 40000.5, good.ghost), 'INVALID_LAP_TIME', 'non-integer lap time')
+  rej(payload('coastal', 'apex-gp', good.lapMs, good.ghost, [1000, 1000, 5000]), 'INVALID_SECTORS', 'sectors do not add up')
+  rej(payload('coastal', 'apex-gp', good.lapMs, { ...good.ghost, frames: good.ghost.frames.slice(0, 100) }), 'MALFORMED_GHOST', 'ghost frame count not a multiple of 6')
+  rej(payload('coastal', 'apex-gp', good.lapMs, { ...good.ghost, frames: good.ghost.frames.map((v, i) => (i === 7 ? 'x' : v)) }), 'MALFORMED_GHOST', 'ghost with text inside frames')
+  rej(payload('coastal', 'apex-gp', good.lapMs, { ...good.ghost, v: 2 }), 'MALFORMED_GHOST', 'wrong ghost version')
+  rej(payload('coastal', 'apex-gp', good.lapMs, null), 'MALFORMED_GHOST', 'missing ghost')
+  rej(payload('coastal', 'apex-gp', good.lapMs, { ...good.ghost, durationMs: good.lapMs + 5000 }), 'MALFORMED_GHOST', 'ghost duration does not match lap')
+  const farGhost = { ...good.ghost, frames: good.ghost.frames.map((v, i) => (i % 6 === 1 ? v + 300000 : v)) }
+  rej(payload('coastal', 'apex-gp', good.lapMs, farGhost), 'GHOST_OUT_OF_BOUNDS', 'ghost far outside the circuit')
+  const jumpGhost = { ...good.ghost, frames: good.ghost.frames.slice() }
+  for (let i = 0; i < 12; i++) jumpGhost.frames[i * 6 + 1] += i % 2 === 0 ? 0 : 11000
+  rej(payload('coastal', 'apex-gp', good.lapMs, jumpGhost), 'IMPOSSIBLE_SPEED', 'ghost jumping at impossible speed')
+  // A ghost that only covers part of the lap: either rejected (too short) or flagged.
+  const cut = makeGhost('coastal', 40)
+  const cutCount = Math.floor((cut.ghost.frames.length / 6) * 0.5) * 6
+  const cutFrames = cut.ghost.frames.slice(0, cutCount)
+  const cutLap = cutFrames[cutFrames.length - 6]
+  rej(payload('coastal', 'apex-gp', cutLap, { ...cut.ghost, durationMs: cutLap, frames: cutFrames }), 'GHOST_PATH_TOO_SHORT', 'ghost stops early')
+
+  // Name cleaner
+  eq(validateMod.sanitizePlayerName('  ALEX_07  '), 'ALEX 07', 'names are trimmed and underscores become spaces')
+  eq(validateMod.sanitizePlayerName('<script>x</script>'), 'scriptxscript', 'names drop unsafe characters')
+  eq(validateMod.sanitizePlayerName('a'), null, 'too short name is refused')
+  eq(validateMod.sanitizePlayerName('ABCDEFGHIJKLMNOPQRSTUV'), 'ABCDEFGHIJKLMNOP', 'long names are cut to 16')
+  ok(validateMod.submissionReasonText('IMPOSSIBLE_TIME').length > 10, 'rejection reasons have readable text')
+}
+
+section('Season 1 online: rival ghost pace and timing')
+{
+  const n = 760
+  const frames: number[] = []
+  for (let i = 0; i <= 40; i++) {
+    frames.push(i * 1000, i * 10, 0, i * 5, 0, Math.round((i / 40) * (n - 1)))
+  }
+  const rivalLap = { v: 1 as const, durationMs: 40000, sampleMs: 50, frames }
+  const pace = ghostTrackMod.buildGhostTrack(rivalLap, n)!
+  const base = {
+    personalBestMs: 40000,
+    pbSectorCumMs: [13000, 26000, 40000] as [number, number, number],
+    sectorBestMs: [null, null, null] as [null, null, null],
+    ghost: null,
+  }
+  const rival = { recordId: 7, circuitId: 'coastal', vehicleId: 'apex-gp', vehicleName: 'APEX GP', playerName: 'ALEX', lapMs: 38000, sectors: [12000, 25000, 38000] as [number, number, number], date: 1 }
+  eq(ttRecords.applyRivalPace(base, null, rivalLap, n), base, 'no rival keeps the plain reference')
+  const raceRef = ttRecords.applyRivalPace(base, rival, rivalLap, n)
+  ok(!!raceRef.paceGhost, 'rival ghost is attached to the session reference')
+  eq(raceRef.personalBestMs, 40000, 'rival pace leaves the personal best unchanged')
+  eq(raceRef.pbSectorCumMs?.[0], 13000, 'rival pace leaves PB sector splits unchanged')
+  const { TimeTrialTiming } = timingMod
+  const timing = new TimeTrialTiming({ trackCount: n, trackLengthM: 1293, totalLaps: 1, reference: raceRef })
+  timing.begin(0)
+  let liveDeltaAt300: number | null = null
+  for (let i = 1; i <= 758; i++) {
+    timing.update(i, (i / n) * 38000, 100)
+    if (i === 300) liveDeltaAt300 = timing.liveDeltaMs(15000, 300)
+  }
+  const ev = timing.drainEvents()
+  const sector1 = ev.find((e) => e.type === 'sector' && e.sector === 1)
+  ok(!!sector1 && sector1.type === 'sector', 'sector 1 event fired')
+  if (sector1 && sector1.type === 'sector') {
+    eq(sector1.deltaMs, sector1.splitMs - 12000, 'sector delta is measured to the rival split')
+    eq(sector1.valid, true, 'sector 1 is valid')
+  }
+  eq(timing.deltaLabel, 'GAP TO ALEX', 'delta label names the rival')
+  const expectedLive = Math.round(15000 - ghostTrackMod.ghostTimeAtProgress(pace, 300)!)
+  eq(liveDeltaAt300, expectedLive, 'live gap follows the rival ghost progress')
+  // Finish a lap slower than the rival but faster than the personal best.
+  timing.update(2, 39000, 100)
+  const lapEv = timing.drainEvents().find((e) => e.type === 'lap')
+  ok(!!lapEv && lapEv.type === 'lap', 'lap event fired')
+  if (lapEv && lapEv.type === 'lap') {
+    eq(lapEv.lap.valid, true, 'lap is valid')
+    eq(lapEv.lap.isPersonalBest, true, 'personal best is still judged against the local PB')
+  }
+  const plain = new TimeTrialTiming({ trackCount: n, trackLengthM: 1293, totalLaps: 1, reference: { ...base, sectorBestMs: [null, null, null] } })
+  eq(plain.deltaLabel, 'GAP TO PB', 'without a rival the label says PB')
+  eq(onlineClient.getVehicleTunePoints('kestrel-07'), 0, 'stock car has zero tune points')
+}
+
+section('Season 1 online: rival selection and pending launch')
+{
+  resetSave()
+  const circuit = circuitsMod.getCircuit('coastal')!
+  const rival = { recordId: 42, circuitId: 'coastal', vehicleId: 'apex-gp', vehicleName: 'APEX GP', playerName: 'ALEX', lapMs: 38400, sectors: [12000, 25000, 38400] as [number, number, number], date: 123 }
+  onlineClient.setRivalSelection(rival)
+  eq(onlineClient.getRivalSelection('coastal')?.recordId, 42, 'rival selection is stored per circuit')
+  eq(onlineClient.getRivalSelection('neon'), null, 'other circuits have no rival')
+  eq(ttRecords.sanitizeRival({ ...rival, circuitId: 'neon' }, 'coastal'), null, 'rival for another circuit is refused')
+  eq(ttRecords.sanitizeRival({ ...rival, recordId: -1 }, 'coastal'), null, 'negative rival id is refused')
+  eq(ttRecords.sanitizeRival({ ...rival, vehicleId: 'nope' }, 'coastal'), null, 'unknown rival vehicle is refused')
+  const prep = ttRecords.prepareTimeTrialRace(circuit.id, 'kestrel-07')
+  ok(prep.ok && prep.config?.rival?.recordId === 42, 'race launch includes the selected rival')
+  if (prep.config) {
+    ttRecords.storePendingTimeTrialLaunch(prep.config)
+    const pending = ttRecords.readPendingTimeTrialLaunch()
+    eq(pending?.rival?.recordId, 42, 'retry launch keeps the rival')
+    ttRecords.clearPendingTimeTrialLaunch()
+  }
+  onlineClient.clearRivalSelection('coastal')
+  eq(onlineClient.getRivalSelection('coastal'), null, 'rival can be cleared')
+  eq(ttRecords.prepareTimeTrialRace(circuit.id, 'kestrel-07').config?.rival, null, 'no rival after clearing')
+}
+
+section('Season 1 online: client caching and offline fallback')
+{
+  resetSave()
+  onlineClient.clearOnlineIdentity()
+  onlineClient.clearGhostCache()
+  window.localStorage.clear()
+  const originalFetch = globalThis.fetch
+  let calls = 0
+  const board = {
+    scope: 'circuit',
+    circuitId: 'coastal',
+    filter: { discipline: '', tier: '', vehicleId: '' },
+    total: 1,
+    entries: [{ recordId: 9, rank: 1, playerName: 'ALEX', lapMs: 38930, sectors: [12000, 25000, 38930], vehicleId: 'apex-gp', vehicleName: 'APEX GP', vehicleTier: 'S', vehicleDiscipline: 'OPEN WHEEL', tune: 0, date: 1, ghostAvailable: true }],
+    worldRecord: { recordId: 9, playerName: 'ALEX', lapMs: 38930, vehicleId: 'apex-gp', vehicleName: 'APEX GP', vehicleTier: 'S', vehicleDiscipline: 'OPEN WHEEL', date: 1 },
+    worldRecords: { coastal: { recordId: 9, playerName: 'ALEX', lapMs: 38930, vehicleId: 'apex-gp', vehicleName: 'APEX GP', vehicleTier: 'S', vehicleDiscipline: 'OPEN WHEEL', date: 1 } },
+    personal: null,
+    personalBest: null,
+    updatedAt: Date.now(),
+  }
+  globalThis.fetch = (async () => {
+    calls += 1
+    return new Response(JSON.stringify(board), { status: 200, headers: { 'Content-Type': 'application/json' } })
+  }) as typeof fetch
+  const first = await onlineClient.fetchLeaderboard({ circuitId: 'coastal' }, null)
+  eq(first.data.entries[0]?.lapMs, 38930, 'leaderboard response is read')
+  eq(first.stale, false, 'fresh response is not stale')
+  eq(onlineClient.getCachedWorldRecords().coastal?.lapMs, 38930, 'world record is remembered from the response')
+  const second = await onlineClient.fetchLeaderboard({ circuitId: 'coastal' }, null)
+  eq(second.data.entries.length, 1, 'second call uses cached data')
+  eq(calls, 1, 'fresh cache prevents a second request')
+  // Network failure: stale cache is returned instead of an error.
+  window.localStorage.setItem('apex-rush.tt.lb.v1.coastal||||', JSON.stringify({ at: Date.now() - 120000, data: board }))
+  globalThis.fetch = (async () => {
+    throw new Error('offline')
+  }) as typeof fetch
+  const stale = await onlineClient.fetchLeaderboard({ circuitId: 'coastal' }, null)
+  eq(stale.stale, true, 'expired cache is returned as stale when offline')
+  eq(stale.data.entries[0]?.playerName, 'ALEX', 'stale cache still shows the last board')
+  // No cache at all: a clear offline error.
+  let offlineCode = ''
+  try {
+    await onlineClient.fetchLeaderboard({ circuitId: 'neon' }, null)
+  } catch (err) {
+    offlineCode = err instanceof onlineClient.OnlineError ? err.code : 'OTHER'
+  }
+  eq(offlineCode, 'OFFLINE', 'uncached board offline gives the OFFLINE code')
+  // A global same-origin failure must never throw from submitLap.
+  const sub = await onlineClient.submitLap(
+    { circuitId: 'coastal', vehicleId: 'kestrel-07', lapMs: 40000, sectors: [13000, 13000, 14000], ghost: { v: 1, durationMs: 40000, sampleMs: 50, frames: [0, 0, 0, 0, 0, 0, 40000, 10, 0, 10, 0, 1] } },
+    'DRIVER 07',
+  )
+  eq(sub.accepted, false, 'offline submission is not accepted')
+  eq(sub.code, 'OFFLINE', 'offline submission reports OFFLINE')
+  eq(onlineClient.submissionStatusText(sub).label, 'OFFLINE', 'offline status text is clear')
+  eq(onlineClient.validateGhostPayload({ v: 1, durationMs: 1000, sampleMs: 50, frames: [0, 1] }), null, 'too-short ghost payload is refused')
+  ok(onlineClient.validateGhostPayload({ v: 1, durationMs: 40000, sampleMs: 50, frames: [0, 0, 0, 0, 0, 0, 40000, 10, 0, 10, 0, 1] }) !== null, 'valid ghost payload is accepted')
+  eq(onlineClient.formatRecordDate(Date.UTC(2026, 11, 25)), '25 DEC 2026', 'record dates are formatted in UTC')
+  globalThis.fetch = originalFetch
+  window.localStorage.clear()
+  onlineClient.clearOnlineIdentity()
+  resetSave()
 }
 
 // ---------------------------------------------------------------- summary

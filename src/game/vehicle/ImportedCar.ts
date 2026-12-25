@@ -20,11 +20,11 @@ import type { WheelStyleId } from '../vehicles/types'
  *   small canvas texture per paint colour / wheel style.
  */
 
-export type ImportedModelId = 'f1' | 'f2' | 'f3' | 'bgt' | 'send' | 'agt' | 'sgt'
+export type ImportedModelId = 'f2' | 'f3' | 'bgt' | 'send' | 'agt' | 'sgt' | 'sow'
 
 /** Garage vehicle id -> imported model. */
 export const VEHICLE_IMPORTED_MODEL: Readonly<Record<string, ImportedModelId>> = {
-  'apex-gp': 'f1',
+  'apex-gp': 'sow',
   'apex-fw': 'f2',
   'vortex-fw': 'f3',
   'talon-gt': 'bgt',
@@ -64,26 +64,24 @@ interface ImportedModelConfig {
 
 const MODELS: readonly ImportedModelConfig[] = [
   {
-    id: 'f1',
-    url: '/models/formula/f1.glb',
-    wheelNodes: ['wheel_FL', 'wheel_FR', 'wheel_RL', 'wheel_RR'],
-    paintMaterials: ['paint_primary_body', 'paint_primary'],
-    rimMaterials: ['rim'],
-    tailMaterials: ['rain_light_body', 'rain_light'],
+    // S-tier open-wheel flagship (apex-gp). Converted from the supplied
+    // "Formula 2 Car High Poly" OBJ (see public/models/formula/CREDITS.txt).
+    id: 'sow',
+    url: '/models/formula/s-open-wheel.glb',
+    wheelNodes: ['wheel_0', 'wheel_1', 'wheel_2', 'wheel_3'],
+    paintMaterials: ['Body'],
+    rimMaterials: ['Rims'],
+    tailMaterials: ['Brakelamp', 'Brakelamp_Glass'],
     aiSkipMaterials: [
-      'helmet_body',
-      'visor_body',
-      'suit_body',
-      'glove',
-      'pad_body',
-      'pad',
-      'display',
-      'plank_body',
-      'brake_duct',
-      'wheel_nut',
-      'mirror_glass_body',
+      'Seat',
+      'Mirror',
+      'Exhaust',
+      'Caliper',
+      'Caliper_2',
+      'Caliper_3',
+      'Brakelamp_Glass',
     ],
-    aiSkipNodes: ['steering_wheel'],
+    aiSkipNodes: [],
   },
   {
     id: 'f2',
@@ -171,25 +169,25 @@ const MODELS: readonly ImportedModelConfig[] = [
     },
   },
   {
-    // A-tier GT, converted from A-tier-gt.stl (single colour body, dark wheels)
+    // A-tier GT (aurelia-rs), rebuilt from A-tier-gt.stl with a livery overlay and wheels.
     id: 'agt',
     url: '/models/cars/a-tier-gt.glb',
     wheelNodes: ['wheel_0', 'wheel_1', 'wheel_2', 'wheel_3'],
     paintMaterials: ['paint'],
-    rimMaterials: [],
+    rimMaterials: ['rim'],
     tailMaterials: [],
-    aiSkipMaterials: [],
+    aiSkipMaterials: ['livery_left', 'livery_right', 'livery_top', 'livery_front', 'livery_rear'],
     aiSkipNodes: [],
   },
   {
-    // S-tier GT, converted from S-tier-gt.stl (single colour body, dark wheels)
+    // S-tier GT (sovereign-s), rebuilt from S-tier-gt.stl (nose now faces +Z) with a livery overlay.
     id: 'sgt',
     url: '/models/cars/s-tier-gt.glb',
     wheelNodes: ['wheel_0', 'wheel_1', 'wheel_2', 'wheel_3'],
     paintMaterials: ['paint'],
-    rimMaterials: [],
+    rimMaterials: ['rim'],
     tailMaterials: [],
-    aiSkipMaterials: [],
+    aiSkipMaterials: ['livery_left', 'livery_right', 'livery_top', 'livery_front', 'livery_rear'],
     aiSkipNodes: [],
   },
 ]

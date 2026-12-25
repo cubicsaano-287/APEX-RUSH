@@ -1,13 +1,23 @@
 APEX RUSH open-wheel models
 ===========================
 
-f1.glb  (APEX GP)
-  Source : f1_model.glb, supplied "formula car models.zip"
-  Author : tevy.dev (glTF generator / asset.copyright "CC0 1.0, https://tevy.dev")
-  Licence: CC0 1.0 (public domain dedication)
-  Changes: meshopt compression and KHR_mesh_quantization decoded to plain float
-           geometry; KTX2 (UASTC) textures decoded, body AO map resized to 512 px,
-           colour textures re-encoded as JPEG/PNG; unused required extensions removed.
+s-open-wheel.glb  (APEX GP, S-tier open wheel)
+  Source : "Formula 2 Car High Poly.obj" + .mtl, supplied "formula 2 car.zip"
+           (archive also held .blend, .blend1, .fbx and .stl copies of the same
+           model; those were not used).
+  Author : not named in the archive; no licence or author metadata was supplied.
+  Licence: confirm the licence with the project owner before commercial
+           distribution. No textures exist in the archive (material names and
+           colours only).
+  Changes: converted from OBJ to GLB (X-forward Z-up-free Blender export remapped
+           to the game's +Z forward, +Y up layout); the two wheel objects were
+           split into wheel_0..3 nodes; polygons triangulated; 14 MTL materials
+           mapped to PBR materials (Body follows garage paint, Rims follow wheel
+           style, Brakelamp/Brakelamp_Glass drive the brake light).
+
+f1.glb  (removed)
+  Was the previous APEX GP model (source: f1_model.glb, "formula car models.zip",
+  CC0 1.0 tevy.dev). Replaced by s-open-wheel.glb and removed from the build.
 
 f2.glb  (APEX FW) - replaced, see below
   Source : f2_model.glb, supplied "formula car models.zip"
@@ -30,12 +40,20 @@ b-tier-gt.glb        (TALON GT)      Source: B-tier-gt.glb, supplied "car models
                                       Generator "Poly Molly export.js 0.5.0"; no licence metadata.
 s-tier-endurance.glb (SOVEREIGN 24)  Source: S-tier-endurance.glb, supplied "car models.zip".
                                       Generator "Poly Molly export.js 0.5.0"; no licence metadata.
-a-tier-gt.glb        (AURELIA RS)    Source: A-tier-gt.stl, supplied "car models.zip".
-                                      Changes: converted from STL (Z-up, +X forward) to Y-up GLB;
-                                      wheels split into wheel_0..3 nodes; one paint material and
-                                      one dark tyre material (the STL has no colour data).
-s-tier-gt.glb        (SOVEREIGN S)   Source: S-tier-gt.stl, supplied "car models.zip".
-                                      Same conversion as a-tier-gt.glb.
+a-tier-gt.glb        (AURELIA RS)    Source: A-tier-gt.stl, supplied "car models.zip" (geometry only;
+                                      the STL has no colour or texture data).
+                                      Changes: rebuilt with scripts/buildGtModels.ts from the STL.
+                                      Nose now faces +Z (was -Z / backwards); wheels split into
+                                      wheel_0..3 nodes, each with a dark rubber "tire" material and
+                                      a re-colourable "rim" material (garage wheel style); body
+                                      keeps the single "paint" material (garage paint); added a
+                                      thin box-projected livery overlay (livery_left/right/top/
+                                      front/rear) using original APEX RUSH artwork (no third-party
+                                      logos, fonts or images; all brand names are fictional).
+s-tier-gt.glb        (SOVEREIGN S)   Source: S-tier-gt.stl, supplied "car models.zip" (no colour data).
+                                      Same conversion and livery overlay as a-tier-gt.glb, with its
+                                      own original artwork. Nose now faces +Z (was -Z / backwards).
+                                      Livery artwork sources: scripts/gt-livery/.
 
 f2.glb was replaced by the new f2.glb from "car models.zip" (Poly Molly "Formula Car",
 no licence metadata). The previous f2.glb from "formula car models.zip" is no longer used.

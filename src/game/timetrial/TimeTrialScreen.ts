@@ -21,6 +21,8 @@ import {
   updateTimeTrialSettings,
 } from './records'
 import { DIFFICULTY_ORDER, DIFFICULTY_PRESETS } from './saveData'
+import { OnlinePanel } from './TimeTrialOnline'
+import { getCachedWorldRecords, getRivalSelection } from './online'
 import type { TimeTrialConfig, TimeTrialDifficulty } from './types'
 
 export type TimeTrialFocus = 'circuit' | 'vehicle' | 'settings'
@@ -75,6 +77,7 @@ export class TimeTrialScreen {
   private launching = false
   private vehicleChoice = ''
   private notice = ''
+  private readonly online = new OnlinePanel()
 
   constructor(parent: HTMLElement, callbacks: TimeTrialScreenCallbacks) {
     this.callbacks = callbacks
@@ -285,6 +288,7 @@ export class TimeTrialScreen {
     value: string,
     options: ReadonlyArray<readonly [string, string]>,
     note: string,
+    noteId = '',
   ): string {
     const currentLabel = options.find(([v]) => v === value)?.[1] ?? '—'
     const pills = options
@@ -300,8 +304,53 @@ export class TimeTrialScreen {
           <span class="tt-setting-value">${esc(currentLabel)}</span>
         </div>
         <div class="tt-pills" role="radiogroup" aria-label="${esc(label)}">${pills}</div>
-        <p class="tt-setting-note">${esc(note)}</p>
+        <p class="tt-setting-note"${noteId ? ` id="${noteId}"` : ''}>${esc(note)}</p>
       </div>`
+  }
+
+  /** Ghost setting note text for the current circuit, car and rival selection. */
+  private ghostNoteText(): string {
+    const settings = getTimeTrialSettings()
+    const circuit = this.selectedCircuit()
+    const rival = getRivalSelection(circuit.id)
+    const record = getTimeTrialRecord(circuit.id, this.vehicleChoice)
+    if (!settings.ghost) return 'Ghost car hidden. New personal-best laps still record a ghost for later.'
+    if (rival) {
+      return `Rival ghost: ${rival.playerName} (${formatLapMs(rival.lapMs)}, ${rival.vehicleName}). It replaces your PB ghost for this session, and the live gap is measured to it.`
+    }
+    if (record?.ghost) return 'Your personal-best ghost is ready to race. It is visual only and cannot collide with you.'
+    return 'No personal-best ghost yet for this circuit and car. Set a valid lap to record one, or challenge a rival below.'
+  }
+
+  /** Update the rival chips and note after a rival is chosen or cleared. */
+  private updateRivalUi(): void {
+    const circuit = this.selectedCircuit()
+    const settings = getTimeTrialSettings()
+    const rival = settings.ghost ? getRivalSelection(circuit.id) : null
+    const meta = this.root.querySelector<HTMLElement>('#tt-rival-meta')
+    if (meta) {
+      meta.textContent = rival
+        ? `RIVAL GHOST · ${rival.playerName.toUpperCase()} · ${formatLapMs(rival.lapMs)}`
+        : 'NO RIVAL GHOST'
+    }
+    const note = this.root.querySelector<HTMLElement>('#tt-ghost-note')
+    if (note) note.textContent = this.ghostNoteText()
+  }
+
+  /** Update world-record lines from the latest leaderboard answers. */
+  private updateWorldRecordUi(): void {
+    const wrs = getCachedWorldRecords()
+    for (const c of CIRCUITS) {
+      const el = this.root.querySelector<HTMLElement>(`[data-circuit-wr="${c.id}"]`)
+      if (!el) continue
+      const wr = wrs[c.id]
+      el.textContent = wr ? `WR ${formatLapMs(wr.lapMs)} · ${wr.playerName}` : 'WR —'
+    }
+    const startWr = this.root.querySelector<HTMLElement>('#tt-start-wr')
+    if (startWr) {
+      const wr = wrs[this.selectedCircuit().id]
+      startWr.textContent = wr ? formatLapMs(wr.lapMs) : '—'
+    }
   }
 
   private render(opts: { focusSelector?: string; scrollSection?: TimeTrialFocus | null } = {}): void {
@@ -321,6 +370,8 @@ export class TimeTrialScreen {
     const chosen = getVehicleDefinition(this.vehicleChoice)
     const record = chosen ? getTimeTrialRecord(circuit.id, chosen.id, save) : null
     const sharedLayout = circuitsShareLayout()
+    const worldRecords = getCachedWorldRecords()
+    const rival = settings.ghost ? getRivalSelection(circuit.id) : null
 
     // ---- circuits
     const circuitCards = CIRCUITS.map((c) => {
@@ -329,6 +380,8 @@ export class TimeTrialScreen {
       // Each card draws its own layout, not the selected circuit's layout.
       const preview = getCircuitPreview(c.layoutId)
       const bestVehicle = best ? getVehicleDefinition(best.vehicleId)?.name ?? best.vehicleId : ''
+      const wr = worldRecords[c.id]
+      const wrText = wr ? `WR ${formatLapMs(wr.lapMs)} · ${wr.playerName}` : 'WR —'
       const marks = preview.sectorMarks
         .map((m) => `<circle class="tt-preview-sector" cx="${m.x.toFixed(1)}" cy="${m.y.toFixed(1)}" r="2.2" />`)
         .join('')
@@ -354,6 +407,7 @@ export class TimeTrialScreen {
             <b data-circuit-pb="${c.id}">${best ? formatLapMs(best.record.bestMs) : '—'}</b>
             <em>${best ? esc(bestVehicle) : 'NO TIME SET'}</em>
           </span>
+          <span class="tt-circuit-wr" data-circuit-wr="${c.id}">${esc(wrText)}</span>
           <span class="tt-circuit-req">REQUIRES · ${esc(circuitRequirementText(c))}</span>
           ${sharedLayout ? `<span class="tt-circuit-shared">SHARED LAYOUT · ${esc(c.layoutId.toUpperCase())}</span>` : ''}
         </button>`
@@ -391,12 +445,9 @@ export class TimeTrialScreen {
       settings.laps === 0
         ? 'Unlimited practice. End the session from the pause menu to see results.'
         : `The session ends after ${settings.laps} completed laps.`
-    const ghostNote = !settings.ghost
-      ? 'Ghost car hidden. New personal-best laps still record a ghost for later.'
-      : record?.ghost
-        ? 'Your personal-best ghost is ready to race. It is visual only and cannot collide with you.'
-        : 'No personal-best ghost yet for this circuit and car. Set a valid lap to record one.'
+    const ghostNote = this.ghostNoteText()
     const difficultyNote = DIFFICULTY_PRESETS[settings.difficulty].note
+    const startWr = worldRecords[circuit.id]
 
     const startDisabled = !chosen || this.launching
     const pbText = record ? formatLapMs(record.bestMs) : 'NO TIME SET'
@@ -413,7 +464,7 @@ export class TimeTrialScreen {
                 <span class="tt-wordmark">APEX <em>RUSH</em></span>
                 <span class="tt-brand-tag">TIME TRIAL</span>
               </div>
-              <div class="tt-brand-sub">Solo time attack · personal bests · sector records · ghosts</div>
+              <div class="tt-brand-sub">Solo time attack · personal bests · world leaderboard · rival ghosts</div>
             </div>
           </div>
           <button type="button" class="tt-close" data-action="close">← BACK TO MENU</button>
@@ -424,7 +475,7 @@ export class TimeTrialScreen {
             <section class="tt-intro">
               <p class="tt-eyebrow">SOLO TIME ATTACK</p>
               <h1 class="tt-title">TIME TRIAL</h1>
-              <p class="tt-lede">Pick a venue, choose your car and set the session. There are no opponents. Every valid lap counts toward your personal best, sector records and ghost.</p>
+              <p class="tt-lede">Pick a venue, choose your car and set the session. Every valid lap counts toward your personal best, sector records and ghost. Compare with the world leaderboard, then challenge a rival ghost and measure the gap lap by lap.</p>
             </section>
 
             <section class="tt-section" id="tt-sec-circuit" aria-label="Circuit selection">
@@ -472,7 +523,7 @@ export class TimeTrialScreen {
                 </div>
                 <div class="tt-settings">
                   ${this.settingGroup('SESSION LENGTH', 'laps', String(settings.laps), LAP_OPTIONS, lapsNote)}
-                  ${this.settingGroup('PB GHOST', 'ghost', settings.ghost ? '1' : '0', [['1', 'ON'], ['0', 'OFF']], ghostNote)}
+                  ${this.settingGroup('GHOST CAR', 'ghost', settings.ghost ? '1' : '0', [['1', 'ON'], ['0', 'OFF']], ghostNote, 'tt-ghost-note')}
                   ${this.settingGroup(
                     'DRIVING DIFFICULTY',
                     'difficulty',
@@ -487,6 +538,10 @@ export class TimeTrialScreen {
               </section>
             </div>
 
+            <section class="tt-section tt-panel tt-online-panel" id="tt-sec-online" aria-label="Online leaderboard">
+              <div id="tt-online-host"></div>
+            </section>
+
             <section class="tt-section tt-panel tt-panel--start" aria-label="Start session">
               ${noticeHtml}
               <div class="tt-startbar">
@@ -495,7 +550,8 @@ export class TimeTrialScreen {
                   <div class="tt-start-title">${esc(chosen ? chosen.name : 'NO ELIGIBLE VEHICLE')} <span>·</span> ${esc(lapLabel)}</div>
                   <div class="tt-start-meta">
                     <span>PB <b data-start-pb>${pbText}</b></span>
-                    <span>${record?.ghost ? 'PB GHOST READY' : 'NO PB GHOST YET'}</span>
+                    <span>WR <b id="tt-start-wr">${startWr ? formatLapMs(startWr.lapMs) : '—'}</b></span>
+                    <span id="tt-rival-meta">${rival ? `RIVAL GHOST · ${esc(rival.playerName.toUpperCase())} · ${formatLapMs(rival.lapMs)}` : 'NO RIVAL GHOST'}</span>
                     <span>${esc(DIFFICULTY_LABELS[settings.difficulty])}</span>
                     <span>${esc(CAMERA_OPTIONS.find(([v]) => v === settings.camera)?.[1] ?? settings.camera)}</span>
                     <span>${esc(settings.timeMode.toUpperCase())} · ${esc(settings.weatherMode.toUpperCase())}</span>
@@ -516,6 +572,19 @@ export class TimeTrialScreen {
         </div>
       </div>
     `
+
+    // Online leaderboard panel: separate loading and DOM so a network reply
+    // never re-renders the circuit, vehicle or settings controls.
+    const onlineHost = this.root.querySelector<HTMLElement>('#tt-online-host')
+    if (onlineHost) {
+      this.online.mount(onlineHost, {
+        getCircuitId: () => this.selectedCircuit().id,
+        getCircuitShortName: (id) => getCircuit(id)?.short ?? id.toUpperCase(),
+        onBoardUpdated: () => this.updateWorldRecordUi(),
+        onRivalChanged: () => this.updateRivalUi(),
+        cue: (sound) => this.callbacks.cue?.(sound),
+      })
+    }
 
     // Restore focus and scroll after a full re-render.
     window.requestAnimationFrame(() => {

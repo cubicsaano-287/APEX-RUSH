@@ -2,6 +2,7 @@ import type { EnvironmentId } from '../environments'
 import type { CameraChoice } from '../menu/save'
 import type { TimeMode, WeatherMode } from '../weather/types'
 import type { VehicleDiscipline } from '../vehicles/types'
+import type { RivalSelection } from '../../online/types'
 
 /** Time Trial driving difficulty presets (maps to the existing assist settings). */
 export type TimeTrialDifficulty = 'assisted' | 'standard' | 'expert'
@@ -62,6 +63,8 @@ export interface TimeTrialConfig {
   camera: CameraChoice
   timeMode: TimeMode
   weatherMode: WeatherMode
+  /** Optional online rival ghost to race against (Season 1). */
+  rival?: RivalSelection | null
 }
 
 /** Result of one completed lap (valid or invalid). */

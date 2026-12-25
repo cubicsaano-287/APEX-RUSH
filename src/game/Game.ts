@@ -51,6 +51,7 @@ import { TimeTrialHud } from './timetrial/TimeTrialHud'
 import { mountTimeTrialResults } from './timetrial/TimeTrialResults'
 import { TimeTrialTiming } from './timetrial/timing'
 import {
+  applyRivalPace,
   buildTimeTrialReference,
   getTimeTrialRecord,
   recordTimeTrialLap,
@@ -58,7 +59,9 @@ import {
   storePendingTimeTrialLaunch,
 } from './timetrial/records'
 import { DIFFICULTY_PRESETS } from './timetrial/saveData'
-import type { LapResult, TimeTrialConfig, TimeTrialSummary } from './timetrial/types'
+import { downloadGhost, getCachedGhost, submissionStatusText, submitLap } from './timetrial/online'
+import type { RivalSelection } from '../online/types'
+import type { GhostLap, LapResult, TimeTrialConfig, TimeTrialSummary } from './timetrial/types'
 import {
   recordCareerRound,
   type CareerRaceOutcome,
@@ -144,6 +147,9 @@ export class Game {
   private ttStartBestMs: number | null = null
   private ttSessionImproved = false
   private ttGhostSaved = false
+  private ttRival: RivalSelection | null = null
+  private ttRivalGhost: GhostLap | null = null
+  private ttRivalPending = false
   private ttResultsOverlay: { element: HTMLElement; dispose: () => void } | null = null
 
   constructor(
@@ -283,6 +289,15 @@ export class Game {
       this.ttGhost = new GhostCar(this.world.scene, this.world.maxAnisotropy, vehicleLook)
       this.ttGhost.setLap(record?.ghost ?? null, this.data.count)
       this.ttGhost.setEnabled(tt.ghostEnabled)
+      // Season 1 rival ghost: a downloaded ghost is cached, so it loads
+      // synchronously. An uncached ghost loads in the background and never
+      // blocks the race; the personal-best ghost is used if it fails.
+      const rival = tt.rival ?? null
+      if (rival && tt.ghostEnabled) {
+        const cached = getCachedGhost(rival.recordId)
+        if (cached) this.applyRivalGhost(rival, cached)
+        else this.loadRivalGhost(rival)
+      }
     }
     if (settings.controls.preset === 'arrows') {
       const hint = container.querySelector<HTMLElement>('#hud-hint')
@@ -523,10 +538,11 @@ export class Game {
       rpm: this.vehicle.gearbox.rpm,
     })
 
-    // Time Trial HUD and personal-best ghost playback.
+    // Time Trial HUD and ghost playback (personal best or rival ghost).
     if (this.ttHud && this.timeTrial) {
       const running = this.state === 'racing' && !this.paused
       const currentLapMs = tt ? tt.currentLapMs(nowMs) : 0
+      const rivalGhostActive = !!this.ttRival && !!this.ttRivalGhost
       let ghostState: 'on' | 'off' | 'none'
       if (!this.timeTrial.ghostEnabled) {
         ghostState = 'off'
@@ -551,6 +567,8 @@ export class Game {
         sectorSplits: tt ? tt.sectorSplits : [],
         sectorBestMs: tt ? tt.currentReference.sectorBestMs : [null, null, null],
         ghostState,
+        deltaLabel: tt ? tt.deltaLabel : 'GAP TO PB',
+        ghostLabel: ghostState === 'on' ? (rivalGhostActive ? 'RIVAL GHOST' : 'GHOST ON') : undefined,
         invalidText: tt ? tt.invalidText : '',
       })
     }
@@ -787,11 +805,55 @@ export class Game {
 
   // -------------------------------------------------------------- Time Trial
 
+  /** Apply a downloaded rival ghost to the ghost car and live timing. */
+  private applyRivalGhost(rival: RivalSelection, ghost: GhostLap): void {
+    this.ttRival = rival
+    this.ttRivalGhost = ghost
+    this.ttRivalPending = false
+    if (this.ttGhost) {
+      const def = getVehicleDefinition(rival.vehicleId)
+      if (def) {
+        // Show the car that set the rival lap, not the player's car.
+        this.ttGhost.setLook({
+          id: def.id,
+          number: def.number,
+          paint: def.defaultPaint,
+          wheels: def.defaultWheels,
+        })
+      }
+      this.ttGhost.setLap(ghost, this.data.count)
+      this.ttGhost.setEnabled(this.timeTrial?.ghostEnabled ?? true)
+      this.ttGhostHasLap = true
+    }
+    // If the session is already running (ghost arrived late), switch its pace.
+    const tt = this.timeTrial
+    if (this.ttTiming && tt) {
+      const base = buildTimeTrialReference(tt.circuitId, this.careerVehicleId)
+      this.ttTiming.setReference(applyRivalPace(base, rival, ghost, this.data.count))
+    }
+  }
+
+  /** Fetch an uncached rival ghost in the background; fall back to the PB ghost. */
+  private loadRivalGhost(rival: RivalSelection): void {
+    this.ttRivalPending = true
+    void downloadGhost(rival.recordId)
+      .then((ghost) => {
+        if (this.state === 'finished' || this.timeTrial?.circuitId !== rival.circuitId) return
+        this.applyRivalGhost(rival, ghost)
+      })
+      .catch(() => {
+        this.ttRivalPending = false
+        if (this.ttRival?.recordId === rival.recordId) this.ttRival = null
+        this.ttHud?.flash('RIVAL GHOST UNAVAILABLE · USING PB GHOST', 'session')
+      })
+  }
+
   /** Create the timing session, ghost lap and recorder at the green light. */
   private beginTimeTrialSession(): void {
     const tt = this.timeTrial
     if (!tt) return
-    const reference = buildTimeTrialReference(tt.circuitId, this.careerVehicleId)
+    const base = buildTimeTrialReference(tt.circuitId, this.careerVehicleId)
+    const reference = applyRivalPace(base, this.ttRival, this.ttRivalGhost, this.data.count)
     this.ttTiming = new TimeTrialTiming({
       trackCount: this.data.count,
       trackLengthM: this.data.totalLength,
@@ -804,8 +866,10 @@ export class Game {
     this.ttStartBestMs = record?.bestMs ?? null
     this.ttSessionImproved = false
     this.ttGhostSaved = false
-    this.ttGhostHasLap = !!record?.ghost
-    this.ttGhost?.setLap(record?.ghost ?? null, this.data.count)
+    // A ready rival ghost is the visible ghost for this session.
+    const ghostLap = this.ttRival && this.ttRivalGhost ? this.ttRivalGhost : (record?.ghost ?? null)
+    this.ttGhostHasLap = !!ghostLap
+    this.ttGhost?.setLap(ghostLap, this.data.count)
     this.ttGhost?.setEnabled(tt.ghostEnabled)
     this.ttGhost?.hide()
   }
@@ -851,11 +915,14 @@ export class Game {
         this.ttSessionImproved = true
         if (ghost && saveTimeTrialGhost(tt.circuitId, vehicleId, ghost)) this.ttGhostSaved = true
       }
-      // Next lap races the newest personal best and its ghost.
-      timing.setReference(buildTimeTrialReference(tt.circuitId, vehicleId))
+      // Next lap uses the newest personal best for PB logic. The visible ghost
+      // and live gap stay on the selected rival when one is active.
+      const base = buildTimeTrialReference(tt.circuitId, vehicleId)
+      timing.setReference(applyRivalPace(base, this.ttRival, this.ttRivalGhost, this.data.count))
       const record = getTimeTrialRecord(tt.circuitId, vehicleId)
-      this.ttGhostHasLap = !!record?.ghost
-      this.ttGhost?.setLap(record?.ghost ?? null, this.data.count)
+      const ghostLap = this.ttRival && this.ttRivalGhost ? this.ttRivalGhost : (record?.ghost ?? null)
+      this.ttGhostHasLap = !!ghostLap
+      this.ttGhost?.setLap(ghostLap, this.data.count)
     }
     this.ttRecorder?.reset()
     this.ttHud?.onLap(lap, result.previousBestMs)
@@ -943,6 +1010,52 @@ export class Game {
     } catch (err) {
       console.error('Time Trial results failed to open', err)
     }
+    // Upload the personal best for this circuit and car (never blocks the UI).
+    void this.submitOnlineResult(summary)
+  }
+
+  /** Send the local personal best and its ghost to the Season 1 online checker. */
+  private async submitOnlineResult(summary: TimeTrialSummary): Promise<void> {
+    const update = (label: string, detail: string, state: string): void => {
+      const el = document.getElementById('tt-res-online')
+      if (!el) return
+      el.dataset.state = state
+      const labelEl = el.querySelector<HTMLElement>('.tt-res-online-label')
+      const detailEl = el.querySelector<HTMLElement>('.tt-res-online-detail')
+      if (labelEl) labelEl.textContent = label
+      if (detailEl) detailEl.textContent = detail
+    }
+    const record = getTimeTrialRecord(summary.circuitId, summary.vehicleId)
+    if (summary.bestLapMs === null) {
+      update('NO VALID LAP', 'Set a valid lap to enter the online leaderboard.', 'muted')
+      return
+    }
+    if (!record || !record.ghost) {
+      update('NO GHOST FOR PERSONAL BEST', 'Set a new personal best with the ghost enabled to upload it.', 'warn')
+      return
+    }
+    const cum = record.bestSectorCumMs
+    const sectors: [number, number, number] = [cum[0], cum[1] - cum[0], cum[2] - cum[1]]
+    if (sectors.some((s) => s <= 0) || Math.abs(cum[0] + (cum[1] - cum[0]) + (cum[2] - cum[1]) - record.bestMs) > 2) {
+      update('LOCAL SPLITS INVALID', 'The saved personal best has no valid sector times to upload.', 'warn')
+      return
+    }
+    const reply = await submitLap(
+      {
+        circuitId: summary.circuitId,
+        vehicleId: summary.vehicleId,
+        lapMs: record.bestMs,
+        sectors,
+        ghost: record.ghost,
+      },
+      getSave().profile.name,
+    )
+    const text = submissionStatusText(reply)
+    let detail = text.detail
+    if (record.bestMs !== summary.bestLapMs) {
+      detail += ` Uploaded personal best: ${(record.bestMs / 1000).toFixed(3)} s.`
+    }
+    update(text.label, detail, reply.accepted && reply.status === 'flagged' ? 'flagged' : text.tone)
   }
 
   /** Reload with the right URL for a results-screen action. */
@@ -993,6 +1106,18 @@ export class Game {
       invalid: timing.invalidReason,
       ghostVisible: this.ttGhost?.isVisible ?? false,
       ghostHasLap: this.ttGhostHasLap,
+      deltaLabel: timing.deltaLabel,
+      rival: this.ttRival
+        ? {
+            recordId: this.ttRival.recordId,
+            playerName: this.ttRival.playerName,
+            vehicleId: this.ttRival.vehicleId,
+            lapMs: this.ttRival.lapMs,
+            ghostLoaded: !!this.ttRivalGhost,
+            ghostPending: this.ttRivalPending,
+          }
+        : null,
+      onlineStatus: document.getElementById('tt-res-online')?.dataset.state ?? null,
       laps: timing.results.map((l) => ({ ...l })),
       resultsOpen: !!document.getElementById('tt-results'),
       summary: this.lastTimeTrialSummary,

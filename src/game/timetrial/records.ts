@@ -17,6 +17,8 @@ import {
 } from './saveData'
 import type { TimeTrialReference } from './timing'
 import { EMPTY_TIME_TRIAL_REFERENCE } from './timing'
+import type { RivalSelection } from '../../online/types'
+import { getRivalSelection } from './online'
 import type {
   GhostLap,
   LapResult,
@@ -228,6 +230,60 @@ export function buildTimeTrialReference(circuitId: string, vehicleId: string, sa
   }
 }
 
+/** Validate an online rival selection against the circuit and vehicle catalogues. */
+export function sanitizeRival(raw: unknown, circuitId: string): RivalSelection | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  if (typeof r.recordId !== 'number' || !Number.isInteger(r.recordId) || r.recordId <= 0) return null
+  if (r.circuitId !== circuitId) return null
+  if (typeof r.vehicleId !== 'string' || !isVehicleId(r.vehicleId)) return null
+  if (typeof r.lapMs !== 'number' || !Number.isFinite(r.lapMs) || r.lapMs < 2000 || r.lapMs > 3600000) return null
+  const name = typeof r.playerName === 'string' ? r.playerName.trim().slice(0, 16) : ''
+  if (!name) return null
+  let sectors: [number, number, number] | null = null
+  if (
+    Array.isArray(r.sectors) &&
+    r.sectors.length === 3 &&
+    r.sectors.every((v) => typeof v === 'number' && Number.isFinite(v) && v > 0)
+  ) {
+    const a = Math.round(r.sectors[0] as number)
+    const b = Math.round(r.sectors[1] as number)
+    const c = Math.round(r.sectors[2] as number)
+    if (Math.abs(a + b + c - Math.round(r.lapMs)) <= 5) sectors = [a, b, c]
+  }
+  return {
+    recordId: r.recordId,
+    circuitId,
+    vehicleId: r.vehicleId,
+    vehicleName: typeof r.vehicleName === 'string' ? r.vehicleName.slice(0, 32) : r.vehicleId.toUpperCase(),
+    playerName: name,
+    lapMs: Math.round(r.lapMs),
+    sectors,
+    date: typeof r.date === 'number' && Number.isFinite(r.date) ? Math.round(r.date) : 0,
+  }
+}
+
+/**
+ * Add a downloaded rival ghost to a session reference. The personal-best
+ * fields stay untouched, so PB and sector-record logic does not change.
+ */
+export function applyRivalPace(
+  reference: TimeTrialReference,
+  rival: RivalSelection | null | undefined,
+  rivalGhost: GhostLap | null,
+  trackCount: number,
+): TimeTrialReference {
+  if (!rival || !rivalGhost) return reference
+  const paceGhost = buildGhostTrack(rivalGhost, trackCount)
+  if (!paceGhost) return reference
+  return {
+    ...reference,
+    paceGhost,
+    paceCumMs: rival.sectors ? [rival.sectors[0], rival.sectors[1], rival.sectors[2]] : null,
+    paceName: rival.playerName,
+  }
+}
+
 // -------------------------------------------------------------- race launch
 
 export interface TimeTrialPrepareResult {
@@ -269,6 +325,7 @@ export function prepareTimeTrialRace(circuitId: string, vehicleId?: string | nul
   save.timeTrial.settings = settings
   persistSave()
 
+  const rival = sanitizeRival(getRivalSelection(circuit.id), circuit.id)
   const config: TimeTrialConfig = {
     timeTrial: true,
     circuitId: circuit.id,
@@ -280,6 +337,7 @@ export function prepareTimeTrialRace(circuitId: string, vehicleId?: string | nul
     camera: settings.camera,
     timeMode: settings.timeMode,
     weatherMode: settings.weatherMode,
+    rival,
   }
   return { ok: true, message: '', config }
 }
@@ -346,5 +404,6 @@ export function readPendingTimeTrialLaunch(): TimeTrialConfig | null {
     camera: settings.camera,
     timeMode: settings.timeMode,
     weatherMode: settings.weatherMode,
+    rival: sanitizeRival(d.rival, circuit.id),
   }
 }

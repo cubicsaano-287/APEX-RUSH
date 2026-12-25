@@ -130,6 +130,14 @@ export function mountTimeTrialResults(
             </div>
           </section>
 
+          <section class="tt-res-panel tt-res-online-panel" aria-label="Online submission">
+            <div class="tt-panel-head"><span class="tt-panel-title">SEASON 1 ONLINE</span><span class="tt-panel-sub">WORLD LEADERBOARD</span></div>
+            <div id="tt-res-online" class="tt-res-online" data-state="pending" aria-live="polite">
+              <b class="tt-res-online-label">CHECKING LAP…</b>
+              <span class="tt-res-online-detail">Sending your personal best and ghost to the online checker.</span>
+            </div>
+          </section>
+
           <section class="tt-res-panel tt-res-info" aria-label="Session details">
             <div class="tt-panel-head"><span class="tt-panel-title">SESSION DETAILS</span><span class="tt-panel-sub">SAVED LOCALLY</span></div>
             <dl class="tt-res-dl">

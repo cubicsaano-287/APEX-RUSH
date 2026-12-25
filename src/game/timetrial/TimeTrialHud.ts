@@ -14,6 +14,10 @@ export interface TimeTrialHudState {
   sectorSplits: ReadonlyArray<number>
   sectorBestMs: [number | null, number | null, number | null]
   ghostState: 'on' | 'off' | 'none'
+  /** Label for the live gap, e.g. "GAP TO PB" or "GAP TO ALEX". */
+  deltaLabel?: string
+  /** Short chip text: "GHOST ON", "RIVAL GHOST", "GHOST OFF" or "NO GHOST". */
+  ghostLabel?: string
   invalidText: string
 }
 
@@ -32,6 +36,7 @@ export class TimeTrialHud {
   private readonly bestEl: HTMLElement
   private readonly pbEl: HTMLElement
   private readonly deltaEl: HTMLElement
+  private readonly deltaLabelEl: HTMLElement
   private readonly ghostEl: HTMLElement
   private readonly invalidEl: HTMLElement
   private readonly sectorCurrentEl: HTMLElement
@@ -85,7 +90,7 @@ export class TimeTrialHud {
           <div><span>PB</span><b id="tt-pb">--:--.---</b></div>
         </div>
         <div class="tt-hud-delta-row">
-          <span class="tt-hud-label">GAP TO PB</span>
+          <span id="tt-delta-label" class="tt-hud-label">GAP TO PB</span>
           <b id="tt-delta" class="tt-delta">—</b>
           <span id="tt-ghost" class="tt-ghost-chip">GHOST ON</span>
         </div>
@@ -110,6 +115,7 @@ export class TimeTrialHud {
     this.bestEl = q<HTMLElement>('#tt-best')
     this.pbEl = q<HTMLElement>('#tt-pb')
     this.deltaEl = q<HTMLElement>('#tt-delta')
+    this.deltaLabelEl = q<HTMLElement>('#tt-delta-label')
     this.ghostEl = q<HTMLElement>('#tt-ghost')
     this.invalidEl = q<HTMLElement>('#tt-invalid')
     this.sectorCurrentEl = q<HTMLElement>('#tt-sec-current')
@@ -160,9 +166,12 @@ export class TimeTrialHud {
       this.deltaEl.className = deltaClass
     }
 
-    const ghostText = s.ghostState === 'on' ? 'GHOST ON' : s.ghostState === 'off' ? 'GHOST OFF' : 'NO GHOST'
-    this.ghostEl.textContent = ghostText
-    this.ghostEl.dataset.ghostState = s.ghostState
+    const ghostText =
+      s.ghostLabel ?? (s.ghostState === 'on' ? 'GHOST ON' : s.ghostState === 'off' ? 'GHOST OFF' : 'NO GHOST')
+    if (this.ghostEl.textContent !== ghostText) this.ghostEl.textContent = ghostText
+    if (this.ghostEl.dataset.ghostState !== s.ghostState) this.ghostEl.dataset.ghostState = s.ghostState
+    const deltaLabel = s.deltaLabel ?? 'GAP TO PB'
+    if (this.deltaLabelEl.textContent !== deltaLabel) this.deltaLabelEl.textContent = deltaLabel
 
     if (s.invalidText) {
       this.invalidEl.hidden = false
