@@ -20,7 +20,7 @@ import type { WheelStyleId } from '../vehicles/types'
  *   small canvas texture per paint colour / wheel style.
  */
 
-export type ImportedModelId = 'f2' | 'f3' | 'bgt' | 'send' | 'agt' | 'sgt' | 'sow'
+export type ImportedModelId = 'f2' | 'f3' | 'bgt' | 'send' | 'agt' | 'sgt' | 'sow' | 'k07' | 'tr'
 
 /** Garage vehicle id -> imported model. */
 export const VEHICLE_IMPORTED_MODEL: Readonly<Record<string, ImportedModelId>> = {
@@ -31,6 +31,8 @@ export const VEHICLE_IMPORTED_MODEL: Readonly<Record<string, ImportedModelId>> =
   'sovereign-24': 'send',
   'aurelia-rs': 'agt',
   'sovereign-s': 'sgt',
+  'kestrel-07': 'k07',
+  'talon-r': 'tr',
 }
 
 interface PaletteConfig {
@@ -166,6 +168,61 @@ const MODELS: readonly ImportedModelConfig[] = [
         [224, 239],
       ],
       rimRanges: [[32, 47]],
+    },
+  },
+  {
+    // D-tier starter GT (kestrel-07). Derived from the supplied B-tier-gt.glb
+    // with its own Kestrel palette, glossier paint and "07" door roundels
+    // (see scripts/buildDerivedModels.ts).
+    id: 'k07',
+    url: '/models/cars/kestrel-07.glb',
+    wheelNodes: ['wheel_0', 'wheel_1', 'wheel_2', 'wheel_3'],
+    paintMaterials: ['pm_palette'],
+    rimMaterials: ['pm_palette'],
+    tailMaterials: [],
+    aiSkipMaterials: [],
+    aiSkipNodes: [],
+    palette: {
+      material: 'pm_palette',
+      paintRanges: [
+        [80, 95],
+        [128, 143],
+        [144, 159],
+        [208, 223],
+      ],
+      rimRanges: [
+        [16, 31],
+        [48, 63],
+      ],
+    },
+  },
+  {
+    // B-tier endurance prototype (talon-r). Derived from the supplied
+    // S-tier-endurance.glb with its own Talon palette, carbon wing, cream
+    // endplates with "62" and glossier paint (see scripts/buildDerivedModels.ts).
+    id: 'tr',
+    url: '/models/cars/talon-r.glb',
+    wheelNodes: ['wheel_0', 'wheel_1', 'wheel_2', 'wheel_3'],
+    paintMaterials: ['pm_palette'],
+    rimMaterials: ['pm_palette'],
+    tailMaterials: [],
+    aiSkipMaterials: [],
+    aiSkipNodes: [],
+    palette: {
+      material: 'pm_palette',
+      paintRanges: [
+        [80, 95],
+        [96, 111],
+        [128, 143],
+        [144, 159],
+        [192, 207],
+        [208, 223],
+        [224, 239],
+      ],
+      rimRanges: [
+        [16, 31],
+        [32, 47],
+      ],
     },
   },
   {
@@ -690,6 +747,11 @@ const inRanges = (x: number, ranges: readonly (readonly [number, number])[]): bo
   return false
 }
 
+/** Palette strips may be larger than the 512-pixel swatch layout (for example 8x). */
+function swatchX(palette: PaletteData, texelX: number): number {
+  return texelX / (palette.width / 512)
+}
+
 /** Per-vertex linear colours sampled from the palette strip. */
 function paletteVertexColors(geometry: THREE.BufferGeometry, palette: PaletteData): Float32Array {
   const pos = geometry.getAttribute('position') as THREE.BufferAttribute
@@ -737,7 +799,7 @@ function splitPaletteGeometry(
     if (uv) {
       for (let k = 0; k < 3 && !isPaint; k++) {
         const x = Math.min(palette.width - 1, Math.max(0, Math.floor(uv.getX(corner[k]) * palette.width)))
-        if (inRanges(x, paintRanges)) isPaint = true
+        if (inRanges(swatchX(palette, x), paintRanges)) isPaint = true
       }
     }
     if (isPaint) {
@@ -791,6 +853,7 @@ function buildPaletteTexture(
   const srcMap = srcMat?.map
   if (!palette || !cfg || !srcMap) return null
   const { width: w, height: h } = palette
+  const k = w / 512 // texels per swatch index (palette strips can be larger than 512 px)
   const out = new Uint8ClampedArray(palette.pixels)
 
   if (paintHex !== null && cfg.paintRanges.length > 0) {
@@ -799,7 +862,7 @@ function buildPaletteTexture(
     const pb = paintHex & 255
     // Brightness of each swatch relative to the brightest paint swatch.
     const baseV = cfg.paintRanges.map(([a]) => {
-      const [r, g, b] = swatchAt(palette, (a + 0.5) / w)
+      const [r, g, b] = swatchAt(palette, (a + 0.5) / 512)
       return Math.max(r, g, b) / 255
     })
     const vRef = Math.max(0.01, ...baseV)
@@ -808,7 +871,7 @@ function buildPaletteTexture(
       const r = Math.round(pr * f)
       const g = Math.round(pg * f)
       const bl = Math.round(pb * f)
-      for (let x = Math.max(0, a); x <= Math.min(w - 1, b); x++) {
+      for (let x = Math.max(0, a * k); x <= Math.min(w - 1, (b + 1) * k - 1); x++) {
         for (let y = 0; y < h; y++) {
           const o = (y * w + x) * 4
           out[o] = r
@@ -826,7 +889,7 @@ function buildPaletteTexture(
     const rg = (hex >> 8) & 255
     const rb = hex & 255
     for (const [a, b] of cfg.rimRanges) {
-      for (let x = Math.max(0, a); x <= Math.min(w - 1, b); x++) {
+      for (let x = Math.max(0, a * k); x <= Math.min(w - 1, (b + 1) * k - 1); x++) {
         for (let y = 0; y < h; y++) {
           const o = (y * w + x) * 4
           out[o] = rr

@@ -40,6 +40,17 @@ b-tier-gt.glb        (TALON GT)      Source: B-tier-gt.glb, supplied "car models
                                       Generator "Poly Molly export.js 0.5.0"; no licence metadata.
 s-tier-endurance.glb (SOVEREIGN 24)  Source: S-tier-endurance.glb, supplied "car models.zip".
                                       Generator "Poly Molly export.js 0.5.0"; no licence metadata.
+kestrel-07.glb       (KESTREL 07)    Derived from the supplied B-tier-gt.glb ("car models.zip") by
+                                      scripts/buildDerivedModels.ts. Same geometry, nodes and UVs;
+                                      own palette (Kestrel green/cream/bronze, glossier paint) and
+                                      "07" door number plates (original APEX RUSH artwork, drawn
+                                      by the script). No licence metadata in the source file.
+talon-r.glb          (TALON R)       Derived from the supplied S-tier-endurance.glb ("car models.zip")
+                                      by scripts/buildDerivedModels.ts. Same geometry, nodes and
+                                      UVs; own palette (crimson body, carbon wing, cream endplates,
+                                      gold trim, glossier paint) and "62" wing endplate numbers
+                                      (original APEX RUSH artwork, drawn by the script). No
+                                      licence metadata in the source file.
 a-tier-gt.glb        (AURELIA RS)    Source: A-tier-gt.stl, supplied "car models.zip" (geometry only;
                                       the STL has no colour or texture data).
                                       Changes: rebuilt with scripts/buildGtModels.ts from the STL.

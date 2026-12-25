@@ -1,8 +1,9 @@
 # APEX RUSH — Vehicle Model Integration Report (25 December 2026)
 
-Status: **Part 1 of 3 completed** — the S-tier Open Wheel model (APEX GP) is integrated, tested and documented.
-The B-tier Endurance and D-tier Starter GT archives were **not supplied** in the workspace, so those two models are not integrated.
-Nothing is committed or pushed.
+Status: Part 1 documented below (S-tier Open Wheel, APEX GP). **See the addendum at the end**:
+Kestrel 07 (D-tier Starter GT) and Talon R (B-tier Endurance) now use the supplied
+`B-tier-gt.glb` and `S-tier-endurance.glb` (confirmed by the project owner).
+The two archives named in the first prompt were **not supplied**. Nothing is committed or pushed.
 
 ---
 
@@ -175,3 +176,88 @@ After (in `review/gallery-apex-gp/`):
    authored); wing position was not altered.
 5. The model's wheel geometry is included as supplied (high-poly); no decimation was applied.
 6. Nothing is committed or pushed.
+
+---
+
+# Addendum (25 December 2026): Kestrel 07 and Talon R now use the supplied models
+
+The project owner confirmed the two remaining vehicles to change:
+
+| Vehicle | Tier / class | Source archive member | Output |
+|---|---|---|---|
+| KESTREL 07 (`kestrel-07`) | D — Starter GT | `car models/B-tier-gt.glb` (from `car models.zip`) | `public/models/cars/kestrel-07.glb` |
+| TALON R (`talon-r`) | B — Endurance | `car models/S-tier-endurance.glb` (from `car models.zip`) | `public/models/cars/talon-r.glb` |
+
+The two archives named in the first prompt (`orange white open cockpit track car...zip`,
+`dark gray wide body touring race coupe...zip`) are still not on this computer. The models
+above are the ones chosen for these two vehicles.
+
+## What was built
+
+`scripts/buildDerivedModels.ts` reads the supplied GLBs and writes one derived GLB per
+vehicle. Geometry, node names (`wheel_0..3`, `steer_0/1`, body parts) and UV layout are
+the supplied ones; nothing is moved, added or removed in the geometry.
+
+- **Colour strip** (palette texture, 4096x128, 8x the supplied 512x16): own scheme per car.
+  - Kestrel 07: garage paint body (default green), cream stripes and door plates, carbon
+    aero, bronze accents, dark tinted glass.
+  - Talon R: garage paint body (default crimson), carbon rear wing and floor, cream rear
+    wing endplates, gold front lip / mirrors / sill plates, gold wing pylons, dark red tail
+    light bar.
+- **ORM strip** (roughness/metalness): gloss metallic paint, satin carbon, metallic rims,
+  smooth glass. This removes the chalky look of the raw supply in the bright showroom.
+- **Racing numbers**: the two supplied GLBs have blank number plates. The script draws
+  "07" (Kestrel) and "62" (Talon R) into an unused part of the strip and remaps the door
+  plate UVs (Kestrel) / rear wing endplate outer-face UVs (Talon R) onto that block. The
+  left-side mapping is mirrored so the digits read correctly from outside on both sides.
+
+## Integration (`src/game/vehicle/ImportedCar.ts`)
+
+- New imported model ids `k07` and `tr`; `'kestrel-07': 'k07'`, `'talon-r': 'tr'` in
+  `VEHICLE_IMPORTED_MODEL`. Both are palette-texture models, so the existing palette path
+  is used with these settings:
+  - Kestrel 07: paint swatches 80-95, 128-159, 208-223; rim swatches 16-31, 48-63.
+  - Talon R: paint swatches 80-111, 128-159, 192-239; rim swatches 16-47.
+  - Default paint and wheels come from the vehicle definitions (unchanged).
+- Palette code now scales swatch ranges by `textureWidth / 512`, so palette strips larger
+  than the original 512 pixels (the new 4096-pixel strips) recolour the whole swatch. The
+  existing 512-pixel models are unchanged (factor 1).
+- No change to physics, vehicle IDs, prices, upgrades, stats, saves or other vehicles.
+  Talon GT (`b-tier-gt.glb`) and Sovereign 24 (`s-tier-endurance.glb`) still use their
+  supplied files untouched.
+
+## Checks
+
+| Check | Result |
+|---|---|
+| `npm run typecheck` | pass |
+| `bun src/dev/selfcheck.ts` | pass (656 checks) |
+| `npm run build` | pass; `dist/models/cars/` has `kestrel-07.glb` (363 KB) and `talon-r.glb` (362 KB) |
+| Garage (both cars, 5 angles, 0 console errors) | pass — paint, numbers, glass, rims and lamps render |
+| Customise (CRIMSON paint + FORGED rims) | pass — body repaints, numbers stay, rims recolour |
+| Time Trial selection | shows "KESTREL 07 · 3 LAPS" and "TALON R · 3 LAPS" |
+| Race day: chase, speed, steer, far chase, hood camera | pass, 0 console errors |
+| Night and rain chase shots | pass, 0 console errors |
+| Wheels / steering / spin | same wheel nodes and hub/spin rig as the other imported models |
+
+Not tested: AI-opponent race with these two models (the merged AI geometry is built at
+preload without errors), real-GPU frame rate (headless SwiftShader only), upgrade screen
+photographed separately (same showroom instance as the garage tabs).
+
+## Screenshots
+
+Before (generated bodies): `review/gallery-kestrel-07/before/` and
+`review/gallery-talon-r/before/`.
+After: `review/gallery-kestrel-07/kestrel-07-01-front34.jpg` … `14-tt-select.jpg` and
+`review/gallery-talon-r/talon-r-01-front34.jpg` … `14-tt-select.jpg` (front34-left, front,
+front34-right, rear, rear34, custom paint+wheels, race chase, speed, steer, far chase, hood,
+night chase, rain chase, Time Trial selection).
+
+## Notes / remaining points
+
+- Both cars are the blocky "Poly Molly" geometry of the supply; only palette, paint finish
+  and numbers differ from the raw files.
+- Kestrel 07 and Talon GT share the same supplied shape (paint, wheels and number differ).
+  Talon R and Sovereign 24 share the same supplied shape in the same way.
+- The supplied GLB files have no author or licence metadata; confirm before commercial use.
+- Nothing is committed or pushed.

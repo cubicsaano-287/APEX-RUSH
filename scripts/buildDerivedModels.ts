@@ -1,0 +1,658 @@
+/**
+ * Build the Kestrel 07 and Talon R car models from the supplied
+ * "car models.zip" GLBs (Poly Molly palette-texture models).
+ *
+ *   Kestrel 07 (D-tier starter GT) <- B-tier-gt.glb
+ *   Talon R    (B-tier endurance)  <- S-tier-endurance.glb
+ *
+ * The supplied GLBs stay untouched (they still serve Talon GT and
+ * Sovereign 24). Each output keeps the supplied geometry, node names and
+ * UV layout, and changes only the two palette images:
+ *   - a new colour strip (per-vehicle colour scheme),
+ *   - a new ORM strip (glossier paint, satin rims, smooth glass),
+ *   - 8x larger textures (4096x128) so racing numbers stay sharp,
+ *   - two unused strip swatches per car hold the racing-number decals;
+ *     the existing roundel / wing-endplate UVs are remapped onto them.
+ * No geometry is added, removed or moved.
+ *
+ * Usage (from the project root):
+ *   bun scripts/buildDerivedModels.ts \
+ *     --zip .cloud-attachments/f2063223...zip
+ * (or pass --src-bgt <glb> and --src-send <glb> for already extracted files)
+ */
+
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+import { inflateSync, deflateSync } from 'node:zlib'
+import { spawnSync } from 'node:child_process'
+import { dirname } from 'node:path'
+
+const SCALE = 8 // palette texels are 16 px wide in the source; x8 = 128 px
+const SRC_SWATCHES = 512
+const SRC_ROWS = 16
+
+// ------------------------------------------------------------------ PNG io
+
+interface Bitmap {
+  width: number
+  height: number
+  bpp: number
+  data: Buffer
+}
+
+function decodePng(buf: Buffer): Bitmap {
+  let p = 8
+  let width = 0
+  let height = 0
+  let colorType = 0
+  const idat: Buffer[] = []
+  while (p < buf.length) {
+    const len = buf.readUInt32BE(p)
+    const type = buf.toString('ascii', p + 4, p + 8)
+    const data = buf.subarray(p + 8, p + 8 + len)
+    if (type === 'IHDR') {
+      width = data.readUInt32BE(0)
+      height = data.readUInt32BE(4)
+      colorType = data[9]
+    } else if (type === 'IDAT') idat.push(data)
+    p += 12 + len
+  }
+  const bpp = colorType === 6 ? 4 : colorType === 2 ? 3 : 0
+  if (!bpp) throw new Error('Unsupported PNG colour type ' + colorType)
+  const raw = inflateSync(Buffer.concat(idat))
+  const stride = width * bpp
+  const out = Buffer.alloc(height * stride)
+  let prev = Buffer.alloc(stride)
+  let q = 0
+  for (let y = 0; y < height; y++) {
+    const filter = raw[q++]
+    const row = raw.subarray(q, q + stride)
+    q += stride
+    const cur = Buffer.alloc(stride)
+    for (let x = 0; x < stride; x++) {
+      const a = x >= bpp ? cur[x - bpp] : 0
+      const b = prev[x]
+      const c = x >= bpp ? prev[x - bpp] : 0
+      let v = row[x]
+      if (filter === 1) v += a
+      else if (filter === 2) v += b
+      else if (filter === 3) v += (a + b) >> 1
+      else if (filter === 4) {
+        const pa = Math.abs(b - c)
+        const pb = Math.abs(a - c)
+        const pc = Math.abs(a + b - 2 * c)
+        v += pa <= pb && pa <= pc ? a : pb <= pc ? b : c
+      }
+      cur[x] = v & 255
+    }
+    cur.copy(out, y * stride)
+    prev = cur
+  }
+  return { width, height, bpp, data: out }
+}
+
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256)
+  for (let n = 0; n < 256; n++) {
+    let c = n
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
+    t[n] = c >>> 0
+  }
+  return t
+})()
+
+function crc32(buf: Buffer): number {
+  let c = 0xffffffff
+  for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 255] ^ (c >>> 8)
+  return (c ^ 0xffffffff) >>> 0
+}
+
+function pngChunk(type: string, data: Buffer): Buffer {
+  const len = Buffer.alloc(4)
+  len.writeUInt32BE(data.length)
+  const td = Buffer.concat([Buffer.from(type, 'ascii'), data])
+  const crc = Buffer.alloc(4)
+  crc.writeUInt32BE(crc32(td))
+  return Buffer.concat([len, td, crc])
+}
+
+function encodePngRgb(width: number, height: number, rgb: Buffer): Buffer {
+  const stride = width * 3 + 1
+  const raw = Buffer.alloc(stride * height)
+  for (let y = 0; y < height; y++) {
+    raw[y * stride] = 0
+    rgb.copy(raw, y * stride + 1, y * width * 3, (y + 1) * width * 3)
+  }
+  const ihdr = Buffer.alloc(13)
+  ihdr.writeUInt32BE(width, 0)
+  ihdr.writeUInt32BE(height, 4)
+  ihdr[8] = 8
+  ihdr[9] = 2
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    pngChunk('IHDR', ihdr),
+    pngChunk('IDAT', deflateSync(raw, { level: 9 })),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ])
+}
+
+// ------------------------------------------------------------------- colour
+
+function hexRgb(hex: string): [number, number, number] {
+  const h = hex.replace('#', '')
+  return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)]
+}
+
+// 5x7 digit font (rows top to bottom, 1 = ink).
+const DIGITS: Record<string, string[]> = {
+  '0': ['01110', '10001', '10001', '10001', '10001', '10001', '01110'],
+  '1': ['00100', '01100', '00100', '00100', '00100', '00100', '01110'],
+  '2': ['01110', '10001', '00001', '00010', '00100', '01000', '11111'],
+  '3': ['11110', '00001', '00001', '01110', '00001', '00001', '11110'],
+  '4': ['00010', '00110', '01010', '10010', '11111', '00010', '00010'],
+  '5': ['11111', '10000', '11110', '00001', '00001', '10001', '01110'],
+  '6': ['00110', '01000', '10000', '11110', '10001', '10001', '01110'],
+  '7': ['11111', '00001', '00010', '00100', '01000', '01000', '01000'],
+  '8': ['01110', '10001', '10001', '01110', '10001', '10001', '01110'],
+  '9': ['01110', '10001', '10001', '01111', '00001', '00010', '01100'],
+}
+
+/** Draw text centred in a square bitmap block (top-left corner px, py). */
+function drawDigits(
+  rgb: Buffer,
+  width: number,
+  px: number,
+  py: number,
+  size: number,
+  text: string,
+  fg: [number, number, number],
+  unit: number,
+): void {
+  const gapCells = 1 // one font cell between digits
+  const totalW = (text.length * 5 + (text.length - 1) * gapCells) * unit
+  const totalH = 7 * unit
+  let x0 = px + Math.round((size - totalW) / 2)
+  const y0 = py + Math.round((size - totalH) / 2)
+  for (const ch of text) {
+    const glyph = DIGITS[ch]
+    if (!glyph) throw new Error('no glyph for ' + ch)
+    for (let r = 0; r < 7; r++) {
+      for (let c = 0; c < 5; c++) {
+        if (glyph[r][c] !== '1') continue
+        for (let dy = 0; dy < unit; dy++) {
+          for (let dx = 0; dx < unit; dx++) {
+            const o = ((y0 + r * unit + dy) * width + (x0 + c * unit + dx)) * 3
+            rgb[o] = fg[0]
+            rgb[o + 1] = fg[1]
+            rgb[o + 2] = fg[2]
+          }
+        }
+      }
+    }
+    x0 += (5 + gapCells) * unit
+  }
+}
+
+// ------------------------------------------------------------- GLB handling
+
+interface Gltf {
+  asset?: { generator?: string; version?: string }
+  scene?: number
+  scenes?: { nodes?: number[] }[]
+  nodes?: { name?: string; mesh?: number; children?: number[] }[]
+  meshes?: { name?: string; primitives: { attributes: Record<string, number>; material?: number; indices?: number }[] }[]
+  materials?: { name?: string }[]
+  textures?: { name?: string; source?: number }[]
+  images?: { name?: string; mimeType?: string; bufferView?: number }[]
+  accessors?: {
+    bufferView?: number
+    byteOffset?: number
+    componentType: number
+    count: number
+    type: string
+    min?: number[]
+    max?: number[]
+  }[]
+  bufferViews?: { buffer: number; byteOffset?: number; byteLength: number; byteStride?: number; target?: number }[]
+  buffers?: { byteLength: number }[]
+}
+
+interface Glb {
+  gltf: Gltf
+  bin: Buffer
+}
+
+function readGlb(buf: Buffer): Glb {
+  const jsonLen = buf.readUInt32LE(12)
+  const gltf = JSON.parse(buf.subarray(20, 20 + jsonLen).toString('utf8')) as Gltf
+  let p = 20 + jsonLen
+  const binLen = buf.readUInt32LE(p)
+  const bin = buf.subarray(p + 8, p + 8 + binLen)
+  return { gltf, bin }
+}
+
+function viewBytes(g: Glb, viewIndex: number): Buffer {
+  const bv = g.gltf.bufferViews![viewIndex]
+  const off = bv.byteOffset ?? 0
+  return g.bin.subarray(off, off + bv.byteLength)
+}
+
+/** Assemble a GLB from a glTF JSON object and one binary buffer. */
+function writeGlb(gltf: Gltf, bin: Buffer): Buffer {
+  gltf.buffers![0].byteLength = bin.length
+  let json = Buffer.from(JSON.stringify(gltf), 'utf8')
+  const pad = (4 - (json.length % 4)) % 4
+  if (pad) json = Buffer.concat([json, Buffer.alloc(pad, 0x20)])
+  const binPad = (4 - (bin.length % 4)) % 4
+  const binOut = binPad ? Buffer.concat([bin, Buffer.alloc(binPad)]) : bin
+  const total = 12 + 8 + json.length + 8 + binOut.length
+  const head = Buffer.alloc(12)
+  head.write('glTF', 0, 'ascii')
+  head.writeUInt32LE(2, 4)
+  head.writeUInt32LE(total, 8)
+  const jh = Buffer.alloc(8)
+  jh.writeUInt32LE(json.length, 0)
+  jh.write('JSON', 4, 'ascii')
+  const bh = Buffer.alloc(8)
+  bh.writeUInt32LE(binOut.length, 0)
+  bh.write('BIN\0', 4, 'ascii')
+  return Buffer.concat([head, jh, json, bh, binOut])
+}
+
+// Growable binary buffer builder.
+class BinBuilder {
+  g: Gltf
+  chunks: Buffer[] = []
+  len = 0
+  constructor(g: Gltf, first: Buffer) {
+    this.g = g
+    this.push(first)
+  }
+  push(data: Buffer): number {
+    const pad = (4 - (this.len % 4)) % 4
+    if (pad) {
+      this.chunks.push(Buffer.alloc(pad))
+      this.len += pad
+    }
+    const off = this.len
+    this.chunks.push(data)
+    this.len += data.length
+    return off
+  }
+  done(): Buffer {
+    return Buffer.concat(this.chunks, this.len)
+  }
+}
+
+// -------------------------------------------------------------- UV remapping
+
+interface Remap {
+  mesh: string
+  /** Source UV window in 512x16 texel space: [tx0, tx1, ty0, ty1]. */
+  window: [number, number, number, number]
+  toSwatch: number
+  /** Which side of the car the faces are on (+X is the left side in this game). */
+  filter: 'all' | 'xPos' | 'xNeg'
+  /** Mirror U (the left-hand panels are read from the other side). */
+  flipU?: boolean
+}
+
+// ------------------------------------------------------------------ schemes
+
+interface VehicleScheme {
+  out: string
+  srcName: string
+  palette: Record<number, string>
+  orm: Record<number, [number, number]>
+  decals: { swatch: number; bg: string; fg: string; text: string }[]
+  remaps: Remap[]
+}
+
+const KESTREL_07: VehicleScheme = {
+  out: 'public/models/cars/kestrel-07.glb',
+  srcName: 'car models/B-tier-gt.glb',
+  // Kestrel Racing: garage-paint body, cream stripes, carbon aero, bronze accents.
+  palette: {
+    0: '#1b1b1c', // tyre rubber
+    16: '#b9bcc0', // rim ring (garage wheel style range)
+    32: '#3c3f44', // wheel spoke well
+    48: '#c9a24a', // wheel hub (garage wheel style range)
+    64: '#15171a', // carbon floor, sills, vents
+    80: '#2e7a5d', // paint (main body)
+    96: '#2b2e32', // dark trim
+    112: '#202226', // dark trim
+    128: '#2e7a5d', // paint (right side)
+    144: '#2e7a5d', // paint (left rear)
+    160: '#16181b', // carbon aero (splitter, wing, sills)
+    176: '#2b3842', // tinted cabin glass
+    192: '#35414b', // slate cabin trim
+    208: '#2e7a5d', // paint (doors, bonnet, rear)
+    224: '#f2ead6', // cream stripe
+    240: '#f2ead6', // roundel / lamp strip cream
+    256: '#93a4ae', // side glass (semi-transparent material)
+    272: '#dcd3ba', // stripe inner
+    288: '#23262a', // wing struts
+    304: '#c69b3f', // bronze accents (mirrors, wing trim)
+    320: '#b9c0c4', // headlight lens
+    336: '#8c1712', // tail lamp red
+    352: '#4d5760', // steel details
+    368: '#6f6c68', // warm grey details (exhaust)
+    384: '#202226', // unused strip tail
+    400: '#f2ead6', // decal block (roundel "07")
+    416: '#202226',
+    448: '#202226',
+    480: '#202226',
+  },
+  // [roughness, metalness] per swatch. Paint is fairly metallic (like the
+  // generated bodies) so the showroom light does not wash the colour out.
+  orm: {
+    0: [0xe6, 0x00], // tyres: matte rubber
+    16: [0x42, 0xb0], // rims: bright metal (garage wheel style range)
+    32: [0x55, 0x55],
+    48: [0x42, 0xb0],
+    64: [0x70, 0x05], // carbon
+    80: [0x4d, 0x85], // gloss metallic paint
+    96: [0x60, 0x00],
+    112: [0x60, 0x00],
+    128: [0x4d, 0x85],
+    144: [0x4d, 0x85],
+    160: [0x55, 0x05], // satin carbon aero
+    176: [0x20, 0x60], // dark glossy glass
+    192: [0x55, 0x15],
+    208: [0x4d, 0x85],
+    224: [0x55, 0x40], // cream stripe
+    240: [0x55, 0x40],
+    256: [0x16, 0x70], // side glass: smooth, reflective
+    272: [0x58, 0x35],
+    288: [0x60, 0x00],
+    304: [0x40, 0xc0], // bronze accents
+    320: [0x1c, 0x40], // headlight lens
+    336: [0x38, 0x00], // tail lamp
+    352: [0x45, 0x70],
+    368: [0x45, 0xa0],
+    384: [0x60, 0x00],
+    400: [0x55, 0x30],
+    416: [0x60, 0x00],
+    448: [0x60, 0x00],
+    480: [0x60, 0x00],
+  },
+  decals: [{ swatch: 400, bg: '#f2ead6', fg: '#156b51', text: '07' }],
+  // Door number plates (the square face inside the cream swatch 240).
+  remaps: [
+    { mesh: 'door_l', window: [247.2, 249.76, 7.52, 10.08], toSwatch: 400, filter: 'xPos', flipU: true },
+    { mesh: 'door_r', window: [247.2, 249.76, 7.52, 10.08], toSwatch: 400, filter: 'xNeg' },
+  ],
+}
+
+const TALON_R: VehicleScheme = {
+  out: 'public/models/cars/talon-r.glb',
+  srcName: 'car models/S-tier-endurance.glb',
+  // Talon Endurance: garage-paint body, carbon wing and floor, cream endplates, gold lip.
+  palette: {
+    0: '#1b1b1c', // tyre rubber
+    16: '#2a2c2f', // rim outer (garage wheel style range)
+    32: '#b3b7bb', // rim face (garage wheel style range)
+    48: '#17191c', // carbon floor and sill
+    64: '#1c1f23', // carbon splitter, lamp housings
+    80: '#8a1a20', // paint
+    96: '#8a1a20', // paint
+    112: '#202327', // dark trim
+    128: '#8a1a20', // paint
+    144: '#8a1a20', // paint
+    160: '#191b1f', // carbon rear wing
+    176: '#d9a425', // gold accents (front lip, mirrors, fin trim)
+    192: '#8a1a20', // paint
+    208: '#8a1a20', // paint
+    224: '#8a1a20', // paint
+    240: '#f2ead6', // cream wing endplates
+    256: '#efe6cf', // cream front lip
+    272: '#1d2024', // dark canopy roof
+    288: '#2e3d49', // windscreen glass
+    304: '#55687a', // glass highlight
+    320: '#d9a425', // gold sill plates and wing pylons
+    336: '#2a2d30', // headlight housing
+    352: '#9c1712', // tail light bar
+    368: '#6a6e72', // exhaust / diffuser details
+    384: '#23262a', // engine-cover fittings
+    400: '#f2ead6', // decal block (endplate "62")
+    416: '#23262a',
+    448: '#23262a',
+    480: '#23262a',
+  },
+  orm: {
+    0: [0xe6, 0x00], // tyres
+    16: [0x42, 0xb0], // rims (garage wheel style range)
+    32: [0x42, 0xb0],
+    48: [0x66, 0x05],
+    64: [0x55, 0x08],
+    80: [0x4d, 0x85], // gloss metallic paint
+    96: [0x4d, 0x85],
+    112: [0x60, 0x00],
+    128: [0x4d, 0x85],
+    144: [0x4d, 0x85],
+    160: [0x52, 0x08], // satin carbon wing
+    176: [0x3a, 0xd0], // gold accents
+    192: [0x4d, 0x85],
+    208: [0x4d, 0x85],
+    224: [0x4d, 0x85],
+    240: [0x55, 0x40], // cream endplates
+    256: [0x55, 0x40],
+    272: [0x30, 0x20], // dark canopy roof
+    288: [0x12, 0x70], // glossy reflective glass
+    304: [0x14, 0x60],
+    320: [0x3a, 0xd0],
+    336: [0x1a, 0x30],
+    352: [0x38, 0x00], // tail light bar
+    368: [0x45, 0xa0],
+    384: [0x55, 0x08],
+    400: [0x55, 0x40], // endplate decal
+    416: [0x55, 0x08],
+    448: [0x55, 0x08],
+    480: [0x55, 0x08],
+  },
+  decals: [{ swatch: 400, bg: '#f2ead6', fg: '#8a1a20', text: '62' }],
+  // Rear wing endplate outer faces (inside cream swatch 240).
+  remaps: [
+    { mesh: 'aero', window: [249.184, 249.696, 6.176, 6.304], toSwatch: 400, filter: 'xPos' },
+    { mesh: 'aero', window: [249.184, 249.696, 6.176, 6.304], toSwatch: 400, filter: 'xNeg', flipU: true },
+  ],
+}
+
+// ------------------------------------------------------------------- build
+
+function buildVehicle(srcBuf: Buffer, scheme: VehicleScheme): Buffer {
+  const g = readGlb(srcBuf)
+  const gltf = g.gltf
+  const nSwatch = SRC_SWATCHES // swatches are indexed in 512-space
+  const W = nSwatch * SCALE
+  const H = SRC_ROWS * SCALE
+
+  // --- read the supplied images (0 = palette colour, 1 = palette ORM)
+  const paletteView = gltf.images![0].bufferView!
+  const ormView = gltf.images![1].bufferView!
+  const srcPal = decodePng(viewFromBuffer(g, paletteView))
+  const srcOrm = decodePng(viewFromBuffer(g, ormView))
+  if (srcPal.width !== SRC_SWATCHES || srcPal.height !== SRC_ROWS) {
+    throw new Error(`Unexpected palette size ${srcPal.width}x${srcPal.height}`)
+  }
+
+  // --- new colour strip
+  const rgb = Buffer.alloc(W * H * 3)
+  for (let b = 0; b < SRC_SWATCHES / 16; b++) {
+    const key = b * 16
+    const override = scheme.palette[key]
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < SCALE * 16; x++) {
+        const o = (y * W + b * SCALE * 16 + x) * 3
+        if (override) {
+          const c = hexRgb(override)
+          rgb[o] = c[0]
+          rgb[o + 1] = c[1]
+          rgb[o + 2] = c[2]
+        } else {
+          const s = (Math.min(SRC_ROWS - 1, Math.floor(y / SCALE)) * srcPal.width + key + 8) * srcPal.bpp
+          rgb[o] = srcPal.data[s]
+          rgb[o + 1] = srcPal.data[s + 1]
+          rgb[o + 2] = srcPal.data[s + 2]
+        }
+      }
+    }
+  }
+  for (const d of scheme.decals) {
+    const px = d.swatch * SCALE
+    const size = 16 * SCALE
+    const bg = hexRgb(d.bg)
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const o = (y * W + px + x) * 3
+        rgb[o] = bg[0]
+        rgb[o + 1] = bg[1]
+        rgb[o + 2] = bg[2]
+      }
+    }
+    drawDigits(rgb, W, px, 0, size, d.text, hexRgb(d.fg), 10)
+  }
+
+  // --- new ORM strip (R = occlusion, G = roughness, B = metalness)
+  const orm = Buffer.alloc(W * H * 3)
+  for (let b = 0; b < SRC_SWATCHES / 16; b++) {
+    const key = b * 16
+    const override = scheme.orm[key]
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < SCALE * 16; x++) {
+        const o = (y * W + b * SCALE * 16 + x) * 3
+        if (override) {
+          orm[o] = 255
+          orm[o + 1] = override[0]
+          orm[o + 2] = override[1]
+        } else {
+          const s = (Math.min(SRC_ROWS - 1, Math.floor(y / SCALE)) * srcOrm.width + key + 8) * srcOrm.bpp
+          orm[o] = srcOrm.data[s]
+          orm[o + 1] = srcOrm.data[s + 1]
+          orm[o + 2] = srcOrm.data[s + 2]
+        }
+      }
+    }
+  }
+
+  // --- remap the roundel / endplate UVs onto the decal swatches (read from the
+  //     original buffer, before view offsets are rebuilt below)
+  const uvPatches: { accIndex: number; data: Buffer }[] = []
+  for (const remap of scheme.remaps) {
+    const meshIndex = gltf.meshes!.findIndex((m) => m.name === remap.mesh)
+    if (meshIndex < 0) throw new Error('mesh not found: ' + remap.mesh)
+    let matched = 0
+    for (const prim of gltf.meshes![meshIndex].primitives) {
+      const accIndex = prim.attributes.TEXCOORD_0
+      if (accIndex === undefined || prim.attributes.POSITION === undefined) continue
+      const acc = gltf.accessors![accIndex]
+      if (acc.componentType !== 5126 || acc.type !== 'VEC2') throw new Error('unsupported UV accessor')
+      const srcView = gltf.bufferViews![acc.bufferView!]
+      const srcOff = srcView.byteOffset ?? 0
+      const stride = srcView.byteStride ?? 8
+      const accOff = acc.byteOffset ?? 0
+      const uv = new Float32Array(acc.count * 2)
+      for (let i = 0; i < acc.count; i++) {
+        uv[i * 2] = g.bin.readFloatLE(srcOff + accOff + i * stride)
+        uv[i * 2 + 1] = g.bin.readFloatLE(srcOff + accOff + i * stride + 4)
+      }
+      const posAcc = gltf.accessors![prim.attributes.POSITION]
+      const posView = gltf.bufferViews![posAcc.bufferView!]
+      const posOff = (posView.byteOffset ?? 0) + (posAcc.byteOffset ?? 0)
+      const posStride = posView.byteStride ?? 12
+      const pos = {
+        count: posAcc.count,
+        data: Array.from({ length: posAcc.count }, (_, i) => g.bin.readFloatLE(posOff + i * posStride)),
+      }
+      const [x0, x1, y0, y1] = remap.window
+      const eps = 0.002
+      const sel: number[] = []
+      for (let i = 0; i < acc.count; i++) {
+        const tx = uv[i * 2] * SRC_SWATCHES
+        const ty = (1 - uv[i * 2 + 1]) * SRC_ROWS
+        if (tx < x0 - eps || tx > x1 + eps || ty < y0 - eps || ty > y1 + eps) continue
+        const px = pos.data[i * 3]
+        if (remap.filter === 'xPos' && px <= 0) continue
+        if (remap.filter === 'xNeg' && px >= 0) continue
+        sel.push(i)
+      }
+      if (sel.length === 0) continue
+      matched++
+      console.log(`  remap ${remap.mesh} [${remap.filter}]: ${sel.length} verts in tx ${x0}..${x1} ty ${y0}..${y1} -> swatch ${remap.toSwatch}${remap.flipU ? ' (mirrored)' : ''}`)
+      for (const i of sel) {
+        const tx = uv[i * 2] * SRC_SWATCHES
+        const ty = (1 - uv[i * 2 + 1]) * SRC_ROWS
+        let nx = (tx - x0) / (x1 - x0)
+        if (remap.flipU) nx = 1 - nx
+        const ny = (ty - y0) / (y1 - y0)
+        uv[i * 2] = (remap.toSwatch + nx * 16) / SRC_SWATCHES
+        uv[i * 2 + 1] = 1 - ny
+      }
+      uvPatches.push({ accIndex, data: Buffer.from(uv.buffer.slice(uv.byteOffset, uv.byteOffset + uv.byteLength)) })
+    }
+    if (matched === 0) throw new Error(`no UVs in window [${remap.window.join(', ')}] of ${remap.mesh}`)
+  }
+
+  // --- rebuild binary buffer: copy original views, swap the two images,
+  //     append the patched UV accessors
+  const b = new BinBuilder(gltf, Buffer.alloc(0))
+  const palPng = encodePngRgb(W, H, rgb)
+  const ormPng = encodePngRgb(W, H, orm)
+  for (let i = 0; i < gltf.bufferViews!.length; i++) {
+    const bv = gltf.bufferViews![i]
+    const data = i === paletteView ? palPng : i === ormView ? ormPng : viewFromBuffer(g, i)
+    bv.byteOffset = b.push(data)
+    bv.byteLength = data.length
+    if (i === paletteView || i === ormView) delete bv.byteStride
+  }
+  for (const patch of uvPatches) {
+    const viewIndex = gltf.bufferViews!.length
+    gltf.bufferViews!.push({ buffer: 0, byteOffset: b.push(patch.data), byteLength: patch.data.length })
+    const acc = gltf.accessors![patch.accIndex]
+    acc.bufferView = viewIndex
+    acc.byteOffset = 0
+  }
+
+  const bin = b.done()
+  gltf.buffers = [{ byteLength: bin.length }]
+  return writeGlb(gltf, bin)
+}
+
+function viewFromBuffer(g: Glb, viewIndex: number): Buffer {
+  const bv = g.gltf.bufferViews![viewIndex]
+  const off = bv.byteOffset ?? 0
+  return Buffer.from(g.bin.subarray(off, off + bv.byteLength))
+}
+
+// --------------------------------------------------------------------- main
+
+function arg(name: string): string | undefined {
+  const i = process.argv.indexOf('--' + name)
+  return i >= 0 ? process.argv[i + 1] : undefined
+}
+
+const zip = arg('zip')
+const srcBgt = arg('src-bgt')
+const srcSend = arg('src-send')
+if (!zip && (!srcBgt || !srcSend)) {
+  console.log('usage: bun scripts/buildDerivedModels.ts --zip <car models.zip> | --src-bgt <glb> --src-send <glb>')
+  process.exit(1)
+}
+
+function member(memberName: string): Buffer {
+  const r = spawnSync('unzip', ['-p', zip!, memberName], { maxBuffer: 64 * 1024 * 1024 })
+  if (r.status !== 0) throw new Error('unzip failed for ' + memberName + ': ' + r.stderr.toString())
+  return r.stdout as Buffer
+}
+
+const srcs: Record<string, Buffer> = {}
+if (srcBgt) srcs['car models/B-tier-gt.glb'] = readFileSync(srcBgt)
+if (srcSend) srcs['car models/S-tier-endurance.glb'] = readFileSync(srcSend)
+
+for (const scheme of [KESTREL_07, TALON_R]) {
+  console.log(`\n${scheme.out} <- ${scheme.srcName}`)
+  const src = srcs[scheme.srcName] ?? member(scheme.srcName)
+  const out = buildVehicle(src, scheme)
+  mkdirSync(dirname(scheme.out), { recursive: true })
+  writeFileSync(scheme.out, out)
+  console.log(`  wrote ${scheme.out} (${out.length} bytes)`)
+}
