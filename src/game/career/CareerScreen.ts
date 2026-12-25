@@ -483,7 +483,7 @@ export class CareerScreen {
             <div class="cr-complete-kicker">${esc(champ.short)} · ${esc(TIER_NAMES[champ.tier])}</div>
             <div class="cr-complete-title">CHAMPIONSHIP COMPLETE</div>
             <div class="cr-complete-sub">FINAL STANDINGS · ${finalPos ? `${ordinal(finalPos)} PLACE` : 'CLASSIFIED'} · ${champRec?.points ?? 0} PTS</div>
-            <div class="cr-complete-note">The final standings are saved. Replay any round for 30% race rewards; championship points only improve if you beat your stored best result.</div>
+            <div class="cr-complete-note">The final standings are saved. Replay any round for 40% race rewards; championship points only improve if you beat your stored best result.</div>
           </div>
         </div>`
       : ''

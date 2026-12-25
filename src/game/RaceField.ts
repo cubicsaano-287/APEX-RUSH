@@ -273,7 +273,9 @@ export class RaceField {
         const delta = this.advance(state, v.trackIndex)
         if (racing) {
           if (delta > 0) {
-            // The first line crossing from the grid starts lap 1; later crossings complete a lap.
+            // The first line crossing from the grid starts lap 1 (and its clock);
+            // later crossings complete a lap, matching the player's lap timing.
+            if (state.crossings === -1) this.aiLapStart[i] = raceTime
             const finished = this.raceLaps > 0 && state.crossings >= this.raceLaps
             if (state.crossings >= 0 && !finished) {
               const t = Math.max(0, Math.round((raceTime - this.aiLapStart[i]) * 1000))

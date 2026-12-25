@@ -144,7 +144,7 @@ export const VEHICLE_DEFINITIONS: readonly VehicleDefinition[] = [
     number: '21',
     defaultPaint: COBALT,
     defaultWheels: 'silver',
-    physics: { massKg: 940, engineForceMul: 1.1, topSpeedMul: 1.07, brakeForceMul: 1.06, gripMul: 1.07, steerMul: 1.06, nitroMul: 1.05 },
+    physics: { massKg: 940, engineForceMul: 1.13, topSpeedMul: 1.09, brakeForceMul: 1.08, gripMul: 1.09, steerMul: 1.07, nitroMul: 1.06 },
     unlock: { price: 16500, minLevel: 2 },
   },
   {
@@ -172,7 +172,7 @@ export const VEHICLE_DEFINITIONS: readonly VehicleDefinition[] = [
     number: '44',
     defaultPaint: ORANGE,
     defaultWheels: 'forged',
-    physics: { massKg: 915, engineForceMul: 1.2, topSpeedMul: 1.13, brakeForceMul: 1.1, gripMul: 1.14, steerMul: 1.1, nitroMul: 1.12 },
+    physics: { massKg: 915, engineForceMul: 1.31, topSpeedMul: 1.2, brakeForceMul: 1.17, gripMul: 1.24, steerMul: 1.13, nitroMul: 1.2 },
     unlock: { price: 34000, minLevel: 3, championship: 'Win 2 GT Sprint events' },
   },
   {
@@ -186,7 +186,7 @@ export const VEHICLE_DEFINITIONS: readonly VehicleDefinition[] = [
     number: '62',
     defaultPaint: CRIMSON,
     defaultWheels: 'gunmetal',
-    physics: { massKg: 980, engineForceMul: 1.16, topSpeedMul: 1.15, brakeForceMul: 1.15, gripMul: 1.12, steerMul: 1.04, nitroMul: 1.02 },
+    physics: { massKg: 980, engineForceMul: 1.28, topSpeedMul: 1.21, brakeForceMul: 1.21, gripMul: 1.23, steerMul: 1.07, nitroMul: 1.1 },
     unlock: { price: 39000, minLevel: 3, championship: 'Complete 3 Endurance rounds' },
   },
   {
@@ -200,7 +200,7 @@ export const VEHICLE_DEFINITIONS: readonly VehicleDefinition[] = [
     number: '08',
     defaultPaint: PEARL,
     defaultWheels: 'silver',
-    physics: { massKg: 880, engineForceMul: 1.32, topSpeedMul: 1.2, brakeForceMul: 1.16, gripMul: 1.22, steerMul: 1.14, nitroMul: 1.18 },
+    physics: { massKg: 880, engineForceMul: 1.36, topSpeedMul: 1.23, brakeForceMul: 1.19, gripMul: 1.25, steerMul: 1.16, nitroMul: 1.2 },
     unlock: { price: 48000, minLevel: 4 },
   },
   {
@@ -228,7 +228,7 @@ export const VEHICLE_DEFINITIONS: readonly VehicleDefinition[] = [
     number: '01',
     defaultPaint: MIDNIGHT,
     defaultWheels: 'forged',
-    physics: { massKg: 850, engineForceMul: 1.45, topSpeedMul: 1.28, brakeForceMul: 1.22, gripMul: 1.3, steerMul: 1.2, nitroMul: 1.28 },
+    physics: { massKg: 850, engineForceMul: 1.52, topSpeedMul: 1.31, brakeForceMul: 1.26, gripMul: 1.35, steerMul: 1.23, nitroMul: 1.32 },
     unlock: { price: 85000, minLevel: 5, championship: 'Win the APEX GT Championship' },
   },
   {
@@ -242,7 +242,7 @@ export const VEHICLE_DEFINITIONS: readonly VehicleDefinition[] = [
     number: '24',
     defaultPaint: COBALT,
     defaultWheels: 'gunmetal',
-    physics: { massKg: 900, engineForceMul: 1.38, topSpeedMul: 1.24, brakeForceMul: 1.25, gripMul: 1.26, steerMul: 1.16, nitroMul: 1.1 },
+    physics: { massKg: 900, engineForceMul: 1.49, topSpeedMul: 1.29, brakeForceMul: 1.3, gripMul: 1.35, steerMul: 1.2, nitroMul: 1.16 },
     unlock: { price: 110000, minLevel: 6, championship: 'Win the 24-hour Endurance Championship' },
   },
   {

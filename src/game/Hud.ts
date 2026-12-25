@@ -38,8 +38,8 @@ const CX = 130
 const CY = 132
 const R = 96
 const ARC_LEN = 2 * Math.PI * R * 0.75
-const MAX_MPH = 150
-const RED_ZONE_MPH = 112
+const MAX_MPH = 200
+const RED_ZONE_MPH = 160
 const START_ANGLE = 135
 const SWEEP = 270
 

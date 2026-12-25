@@ -204,10 +204,7 @@ export class AIDriver {
     this.launchSkill = difficulty.launch
     // Smooth drivers look further ahead and steer less sharply (precise, calm
     // inputs); busier drivers react later and use more lock.
-    // Long look-ahead cuts corners, so it is only safe where there is run-off
-    // between the white line and the barrier. Tight street walls keep a short look.
-    const runOffScale = clamp((raceLine.barrierExtra - 0.5) / 2.2, 0.5, 1)
-    this.lookBase = Math.max(9, difficulty.look * runOffScale) * (0.94 + 0.1 * this.smoothness)
+    this.lookBase = Math.max(9, raceLine.aiLook * difficulty.look) * (0.94 + 0.1 * this.smoothness)
     this.lookPerSpeed = AI_TUNING.lookPerSpeed
     this.steerGain = AI_TUNING.steerGain * (1.12 - 0.14 * this.smoothness)
     this.nitro = new NitroSystem(vehicle.tuning.nitroCapacityMul, vehicle.tuning.nitroRegenMul)

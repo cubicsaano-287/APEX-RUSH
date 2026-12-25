@@ -191,14 +191,16 @@ section('garage and upgrades')
   const base = defsMod.getVehicleDefinition(starter)
   ok(!!base, 'starter definition exists')
   const creditsBefore = getSave().profile.credits
+  const engineConfig = upgradesMod.UPGRADE_CATEGORIES.find((c) => c.id === 'engine')!
+  const engineCost = upgradesMod.getUpgradeLevelCost('engine', 1, base!.tier)
   const engineOffer = garageMod.getUpgradeOffers(starter).find((o) => o.id === 'engine')
-  ok(!!engineOffer && engineOffer.canPurchase && engineOffer.nextCost === 1200, 'engine level 1 offer')
+  ok(!!engineOffer && engineOffer.canPurchase && engineOffer.nextCost === engineCost && engineCost > 0, 'engine level 1 offer')
   eq(garageMod.purchaseUpgrade(starter, 'engine').ok, true, 'buy engine level 1')
-  eq(getSave().profile.credits, creditsBefore - 1200, 'engine cost deducted')
+  eq(getSave().profile.credits, creditsBefore - engineCost, 'engine cost deducted')
   eq(garageMod.getUpgradeLevels(starter).engine, 1, 'engine level is 1')
   const tuned = garageMod.getEffectiveVehicleTuning(starter)
-  near(tuned.topSpeedMul, base!.physics.topSpeedMul * 1.012, 1e-6, 'engine upgrade changes top speed')
-  near(tuned.engineForceMul, base!.physics.engineForceMul * 1.05, 1e-6, 'engine upgrade changes force')
+  near(tuned.topSpeedMul, base!.physics.topSpeedMul * (engineConfig.effects.topSpeedMul ?? 1), 1e-6, 'engine upgrade changes top speed')
+  near(tuned.engineForceMul, base!.physics.engineForceMul * (engineConfig.effects.engineForceMul ?? 1), 1e-6, 'engine upgrade changes force')
 
   getSave().profile.credits = 1_000_000
   let spent = 0
@@ -306,7 +308,7 @@ section('career mode')
   const car = catalog.getChampionshipForEvent(last!.eventId)
   eq(car?.id, champ!.id, 'event belongs to the championship')
 
-  // Replay with a worse result: no new points, 30% rewards, no second bonus.
+  // Replay with a worse result: no new points, reduced replay rewards, no second bonus.
   const finalRound = champ!.rounds[champ!.rounds.length - 1]
   const prepReplay = careerStore.prepareCareerRace(finalRound.id)
   ok(prepReplay.ok, 'replay is allowed')
@@ -638,6 +640,97 @@ section('time trial records and launch')
   eq(junk.settings.laps, 3, 'bad time trial settings fall back')
   eq(Object.keys(junk.records).length, 0, 'bad time trial records dropped')
   eq(ttData.sanitizeTimeTrialData('junk').settings.laps, 3, 'non-object time trial data falls back')
+}
+
+// ------------------------------------------------------- balance invariants
+
+section('balance and economy')
+{
+  // A full upgrade set is a bounded advantage over stock, and its cost stays
+  // meaningful next to vehicle prices.
+  const allMax = { engine: 5, transmission: 5, suspension: 5, brakes: 5, tyres: 5, nitro: 5 }
+  const costByTier: Record<string, number> = {}
+  for (const tier of defsMod.TIER_ORDER) {
+    let cost = 0
+    for (const c of upgradesMod.UPGRADE_CATEGORIES) {
+      for (let l = 1; l <= upgradesMod.MAX_UPGRADE_LEVEL; l++) cost += upgradesMod.getUpgradeLevelCost(c.id, l, tier)
+    }
+    costByTier[tier] = cost
+    ok(cost >= 45000 && cost <= 100000, `full upgrade cost for tier ${tier} stays bounded (${cost})`)
+  }
+  for (let i = 1; i < defsMod.TIER_ORDER.length; i++) {
+    ok(costByTier[defsMod.TIER_ORDER[i]] > costByTier[defsMod.TIER_ORDER[i - 1]], 'upgrade cost rises with tier')
+  }
+  for (const def of defsMod.VEHICLE_DEFINITIONS) {
+    const stock = upgradesMod.applyUpgrades(def.physics, upgradesMod.emptyUpgradeLevels())
+    const maxed = upgradesMod.applyUpgrades(def.physics, allMax)
+    ok(maxed.gripMul / stock.gripMul <= 1.16, `${def.id} max grip gain is bounded`)
+    ok((maxed.engineForceMul * maxed.driveMul) / (stock.engineForceMul * stock.driveMul) <= 1.42, `${def.id} max engine gain is bounded`)
+    ok(maxed.topSpeedMul / stock.topSpeedMul <= 1.06, `${def.id} max top speed gain is bounded`)
+    ok(maxed.brakeForceMul / stock.brakeForceMul <= 1.3, `${def.id} max brake gain is bounded`)
+  }
+  // Within each discipline, higher tiers are stronger in every base value.
+  for (const discipline of defsMod.DISCIPLINES) {
+    const list = defsMod.VEHICLE_DEFINITIONS.filter((v) => v.discipline === discipline)
+    for (let i = 1; i < list.length; i++) {
+      const lo = list[i - 1]
+      const hi = list[i]
+      ok(
+        hi.physics.topSpeedMul > lo.physics.topSpeedMul &&
+          hi.physics.engineForceMul > lo.physics.engineForceMul &&
+          hi.physics.gripMul > lo.physics.gripMul &&
+          hi.physics.brakeForceMul > lo.physics.brakeForceMul,
+        `${discipline}: ${hi.id} is stronger than ${lo.id}`,
+      )
+    }
+  }
+
+  // A second-place finish in the first championship must still fund the
+  // cheapest next-tier car, so progression never dead-ends.
+  resetSave()
+  const save = getSave()
+  save.garage.ownedVehicles = defsMod.VEHICLE_DEFINITIONS.map((v) => v.id)
+  const champ = catalog.getChampionship('d-coastal-rookie')!
+  const rivals = catalog.RIVAL_PROFILES
+  const podiumCompetitors = (playerPos: number, bestLap: number) => {
+    const order = ['aggressive', 'player', 'defensive', 'skilled', 'balanced']
+    return order.map((id, i) => {
+      const r = rivals.find((x) => x.id === id)
+      return {
+        id,
+        name: id === 'player' ? save.profile.name : (r?.name ?? id),
+        isPlayer: id === 'player',
+        position: id === 'player' ? playerPos : i + 1 >= playerPos ? i + 1 : i + 1,
+        bestLapMs: bestLap + i * 300,
+        finishTimeMs: null as number | null,
+        gapMs: i * 300,
+        lapsCompleted: 2,
+      }
+    })
+  }
+  let summary = null as ReturnType<typeof careerStore.recordCareerRound> | null
+  for (const round of champ.rounds) {
+    const prep = careerStore.prepareCareerRace(round.id)
+    ok(prep.ok, `enter ${round.id} for economy check`)
+    summary = careerStore.recordCareerRound({
+      eventId: round.id,
+      vehicleId: getSave().garage.selectedVehicleId,
+      position: 2,
+      totalTimeMs: 62000,
+      bestLapMs: 30000,
+      clean: true,
+      barrierContacts: 0,
+      carContacts: 0,
+      competitors: podiumCompetitors(2, 30000),
+    })
+  }
+  const cheapestC = Math.min(...defsMod.VEHICLE_DEFINITIONS.filter((v) => v.tier === 'C').map((v) => v.unlock.price))
+  ok(
+    getSave().profile.credits >= cheapestC,
+    `second place in tier D still funds the cheapest tier C car (${getSave().profile.credits} >= ${cheapestC})`,
+  )
+  ok(summary !== null && summary.championshipComplete, 'tier D championship still completes with a P2 finish')
+  ok(levelInfo(getSave().profile.xp).level >= 2, 'one tier D championship reaches driver level 2')
 }
 
 // ---------------------------------------------------------------- summary

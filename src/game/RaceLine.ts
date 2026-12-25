@@ -30,8 +30,8 @@ export class RaceLine {
   readonly segments: number[]
   /** Largest lateral offset from the centerline available to the line (m). */
   readonly limit: number
-  /** Run-off distance from the road edge to the barrier line (m). */
-  readonly barrierExtra: number
+  /** Expert AI look-ahead base for this circuit (m). */
+  readonly aiLook: number
   private readonly data: TrackData
   private readonly lineX: number[]
   private readonly lineZ: number[]
@@ -42,7 +42,7 @@ export class RaceLine {
     this.step = data.totalLength / n
     const limit = Math.max(0.4, data.halfWidth - LINE_EDGE_MARGIN)
     this.limit = limit
-    this.barrierExtra = data.barrierOffset - data.halfWidth
+    this.aiLook = data.layout.aiLook
 
     const cx = new Float64Array(n)
     const cz = new Float64Array(n)

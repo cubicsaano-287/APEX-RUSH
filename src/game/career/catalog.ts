@@ -89,49 +89,49 @@ export interface CareerTierRewards {
 
 export const CAREER_REWARDS: Record<CareerTier, CareerTierRewards> = {
   D: {
-    raceCredits: 650,
-    positionCredits: [350, 250, 180, 120, 80],
+    raceCredits: 800,
+    positionCredits: [450, 320, 230, 150, 100],
     raceXp: 110,
     positionXp: [70, 50, 38, 26, 18],
-    championshipCredits: [1800, 1300, 950, 700, 500],
+    championshipCredits: [2400, 1750, 1250, 900, 650],
     championshipXp: [320, 240, 180, 130, 90],
   },
   C: {
-    raceCredits: 1050,
-    positionCredits: [550, 400, 280, 190, 130],
+    raceCredits: 1300,
+    positionCredits: [700, 500, 360, 240, 160],
     raceXp: 160,
     positionXp: [95, 70, 52, 36, 24],
-    championshipCredits: [3200, 2300, 1700, 1250, 900],
+    championshipCredits: [4200, 3000, 2250, 1650, 1200],
     championshipXp: [450, 340, 250, 180, 125],
   },
   B: {
-    raceCredits: 1600,
-    positionCredits: [850, 600, 430, 300, 200],
+    raceCredits: 2000,
+    positionCredits: [1100, 750, 550, 380, 250],
     raceXp: 230,
     positionXp: [130, 95, 70, 50, 32],
-    championshipCredits: [5200, 3800, 2800, 2000, 1400],
+    championshipCredits: [6800, 5000, 3600, 2600, 1800],
     championshipXp: [650, 490, 360, 260, 180],
   },
   A: {
-    raceCredits: 2400,
-    positionCredits: [1250, 900, 640, 440, 300],
+    raceCredits: 3000,
+    positionCredits: [1600, 1150, 820, 560, 380],
     raceXp: 320,
     positionXp: [180, 130, 95, 68, 44],
-    championshipCredits: [7500, 5600, 4200, 3000, 2100],
+    championshipCredits: [9800, 7200, 5400, 3800, 2700],
     championshipXp: [900, 680, 500, 360, 250],
   },
   S: {
-    raceCredits: 3500,
-    positionCredits: [1800, 1300, 950, 650, 430],
+    raceCredits: 4300,
+    positionCredits: [2300, 1650, 1200, 820, 540],
     raceXp: 440,
     positionXp: [240, 180, 130, 90, 60],
-    championshipCredits: [11000, 8200, 6200, 4500, 3200],
+    championshipCredits: [14000, 10400, 7800, 5700, 4000],
     championshipXp: [1250, 940, 700, 500, 350],
   },
 }
 
 /** Replays pay a reduced exhibition reward and never pay the championship bonus twice. */
-export const REPLAY_REWARD_MULTIPLIER = 0.3
+export const REPLAY_REWARD_MULTIPLIER = 0.4
 
 /** Fictional driver names for the four existing AI profiles. */
 export const RIVAL_PROFILES: ReadonlyArray<{

@@ -4,6 +4,7 @@ import type { VehicleDefinition } from '../vehicles/types'
 import {
   CAREER_REWARDS,
   CAREER_TIER_ORDER,
+  REPLAY_REWARD_MULTIPLIER,
   RIVAL_PROFILES,
   TIER_NAMES,
   championshipsForTier,
@@ -196,7 +197,7 @@ export function getEventEntryStatus(
     blockReason,
     entryLabel: ok ? (isReplay ? 'REPLAY RACE' : 'ENTER RACE') : 'LOCKED',
     rewardNote: isReplay
-      ? `Replay: ${Math.round(30)}% race credits and XP. Championship points count only if this result beats your stored best.`
+      ? `Replay: ${Math.round(REPLAY_REWARD_MULTIPLIER * 100)}% race credits and XP. Championship points count only if this result beats your stored best.`
       : 'Full race rewards and championship points.',
     championshipProgress: { roundsCompleted: completed, totalRounds: total, pct: total > 0 ? Math.round((completed / total) * 100) : 0 },
   }
@@ -495,7 +496,7 @@ export function recordCareerRound(outcome: CareerRaceOutcome): CareerRoundSummar
     : { credits: 0, xp: 0 }
 
   const table = CAREER_REWARDS[champ.tier]
-  const multiplier = isReplay ? 0.3 : 1
+  const multiplier = isReplay ? REPLAY_REWARD_MULTIPLIER : 1
   const idx = Math.max(0, Math.min(table.positionCredits.length - 1, position - 1))
   const raceCredits = Math.round((table.raceCredits + (table.positionCredits[idx] ?? 0)) * multiplier)
   const raceXp = Math.round((table.raceXp + (table.positionXp[idx] ?? 0)) * multiplier)

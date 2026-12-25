@@ -18,6 +18,8 @@ export interface TrackLayoutDefinition {
   halfWidth: number
   /** Extra distance from the road edge to the barrier line in meters. */
   barrierExtra: number
+  /** Expert AI look-ahead base along the racing line (m). Longer look cuts corners more. */
+  aiLook: number
   /** Chain-link fence on top of the barriers. */
   fence: boolean
   /** Plain concrete barrier faces instead of sponsor panels (street circuit). */
@@ -108,6 +110,7 @@ export const TRACK_LAYOUT_LIST: ReadonlyArray<TrackLayoutDefinition> = [
     points: TECHNICAL_POINTS,
     halfWidth: 6.2,
     barrierExtra: 2.7,
+    aiLook: 18,
     fence: true,
     concreteBarriers: false,
     tunnels: DEFAULT_TUNNEL_INDICES,
@@ -120,6 +123,7 @@ export const TRACK_LAYOUT_LIST: ReadonlyArray<TrackLayoutDefinition> = [
     points: HIGH_SPEED_POINTS,
     halfWidth: 7.0,
     barrierExtra: 3.0,
+    aiLook: 10,
     fence: true,
     concreteBarriers: false,
   },
@@ -131,6 +135,7 @@ export const TRACK_LAYOUT_LIST: ReadonlyArray<TrackLayoutDefinition> = [
     points: STREET_POINTS,
     halfWidth: 5.0,
     barrierExtra: 1.6,
+    aiLook: 9,
     fence: false,
     concreteBarriers: true,
   },
@@ -142,6 +147,7 @@ export const TRACK_LAYOUT_LIST: ReadonlyArray<TrackLayoutDefinition> = [
     points: NATIONAL_POINTS,
     halfWidth: 6.4,
     barrierExtra: 2.8,
+    aiLook: 9,
     fence: true,
     concreteBarriers: false,
   },
@@ -153,6 +159,7 @@ export const TRACK_LAYOUT_LIST: ReadonlyArray<TrackLayoutDefinition> = [
     points: ENDURANCE_POINTS,
     halfWidth: 6.8,
     barrierExtra: 2.9,
+    aiLook: 9,
     fence: true,
     concreteBarriers: false,
   },

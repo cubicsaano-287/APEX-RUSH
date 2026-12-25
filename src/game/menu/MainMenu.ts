@@ -384,7 +384,7 @@ export class MainMenu {
           <div class="mm-brand-text">
             <div class="mm-brand-line">
               <h1 class="mm-wordmark">APEX <em>RUSH</em></h1>
-              <span class="mm-build">PROTOTYPE 0.9</span>
+              <span class="mm-build">V1.0</span>
             </div>
             <p class="mm-tagline">The race is yours.</p>
           </div>
@@ -584,7 +584,7 @@ export class MainMenu {
             </div>
             <div class="mm-panel mm-note-panel">
               <span class="mm-label">LICENSE</span>
-              <p>Prototype driver. Complete Career Mode races and Endless Drive laps to earn XP and credits. Career pays championship bonuses and objective rewards; clean Endless laps and new personal bests pay more.</p>
+              <p>APEX RUSH licensed driver. Complete Career Mode races and Endless Drive laps to earn XP and credits. Career pays championship bonuses and objective rewards; clean Endless laps and new personal bests pay more.</p>
             </div>
           </div>
         </section>
@@ -627,7 +627,7 @@ export class MainMenu {
             <div class="mm-panel mm-coming-soon">
               <div class="mm-coming-top"><span class="mm-lock">COMING SOON</span><span class="mm-eyebrow">ONLINE</span></div>
               <h3>GLOBAL LEADERBOARDS</h3>
-              <p>World rankings and friend rivals are not available in this prototype. Your personal bests above are saved on this device.</p>
+              <p>World rankings and friend rivals are not available in this offline build. Your personal bests above are saved on this device.</p>
             </div>
           </div>
         </section>
@@ -723,7 +723,7 @@ export class MainMenu {
       </main>
 
       <footer class="mm-footer">
-        <span class="mm-footer-brand">APEX RUSH <i>·</i> PROTOTYPE BUILD 0.9</span>
+        <span class="mm-footer-brand">APEX RUSH <i>·</i> V1.0</span>
         <span class="mm-footer-hints"><kbd>↑</kbd><kbd>↓</kbd> NAVIGATE <kbd>ENTER</kbd> SELECT <kbd>ESC</kbd> BACK</span>
         <span class="mm-footer-tag">THE RACE IS YOURS.</span>
       </footer>

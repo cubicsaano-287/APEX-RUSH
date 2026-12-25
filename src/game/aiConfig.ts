@@ -30,7 +30,7 @@ export interface AIDifficulty {
   consistency: number
   /** How much of the car's wet-weather grip loss the driver adapts for. */
   wetAdapt: number
-  /** Base look-ahead distance along the racing line (m). */
+  /** Look-ahead multiplier applied to the circuit's Expert look-ahead base. */
   look: number
 }
 
@@ -56,7 +56,7 @@ export const AI_DIFFICULTIES: Record<AIDifficultyId, AIDifficulty> = {
     launch: 0.72,
     consistency: 0.86,
     wetAdapt: 0.9,
-    look: 9.5,
+    look: 0.55,
   },
   normal: {
     id: 'normal',
@@ -72,23 +72,23 @@ export const AI_DIFFICULTIES: Record<AIDifficultyId, AIDifficulty> = {
     launch: 0.88,
     consistency: 0.93,
     wetAdapt: 0.95,
-    look: 11.5,
+    look: 0.68,
   },
   hard: {
     id: 'hard',
     label: 'HARD',
     description: 'Competitive braking, strong corners, better passing and faster laps.',
-    corner: 0.875,
-    brake: 0.88,
-    top: 0.985,
-    exit: 0.94,
+    corner: 0.892,
+    brake: 0.898,
+    top: 0.991,
+    exit: 0.955,
     attack: 0.92,
     defence: 0.92,
-    mistakes: 0.2,
-    launch: 0.96,
-    consistency: 0.965,
+    mistakes: 0.16,
+    launch: 0.97,
+    consistency: 0.97,
     wetAdapt: 1.0,
-    look: 14.5,
+    look: 0.85,
   },
   expert: {
     id: 'expert',
@@ -104,7 +104,7 @@ export const AI_DIFFICULTIES: Record<AIDifficultyId, AIDifficulty> = {
     launch: 1.0,
     consistency: 0.99,
     wetAdapt: 1.05,
-    look: 18.0,
+    look: 1.0,
   },
 }
 
