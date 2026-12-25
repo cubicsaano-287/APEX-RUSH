@@ -73,7 +73,15 @@ export const TIER_NAMES: Record<CareerTier, string> = {
   S: 'WORLD CHAMPIONSHIP',
 }
 
-/** Credits and XP tables by tier. Index 0 = 1st place. */
+/**
+ * Credits and XP tables by tier. Index 0 = 1st place.
+ *
+ * Credit tuning (full career model, see docs/CAREER-VALIDATION-REPORT.md):
+ * - Position spread is narrower than before, so P2-P5 still pay for the car
+ *   they need next.
+ * - Higher tiers pay more because the A and S cars cost most of the garage.
+ * - XP tables and objective bonuses are unchanged.
+ */
 export interface CareerTierRewards {
   /** Credits for starting and finishing the race. */
   raceCredits: number
@@ -89,49 +97,49 @@ export interface CareerTierRewards {
 
 export const CAREER_REWARDS: Record<CareerTier, CareerTierRewards> = {
   D: {
-    raceCredits: 800,
-    positionCredits: [450, 320, 230, 150, 100],
+    raceCredits: 900,
+    positionCredits: [500, 390, 300, 230, 170],
     raceXp: 110,
     positionXp: [70, 50, 38, 26, 18],
-    championshipCredits: [2400, 1750, 1250, 900, 650],
+    championshipCredits: [2600, 2100, 1700, 1400, 1150],
     championshipXp: [320, 240, 180, 130, 90],
   },
   C: {
-    raceCredits: 1300,
-    positionCredits: [700, 500, 360, 240, 160],
+    raceCredits: 1500,
+    positionCredits: [750, 600, 470, 360, 270],
     raceXp: 160,
     positionXp: [95, 70, 52, 36, 24],
-    championshipCredits: [4200, 3000, 2250, 1650, 1200],
+    championshipCredits: [4600, 3700, 3050, 2500, 2050],
     championshipXp: [450, 340, 250, 180, 125],
   },
   B: {
-    raceCredits: 2000,
-    positionCredits: [1100, 750, 550, 380, 250],
+    raceCredits: 2400,
+    positionCredits: [1200, 980, 790, 620, 480],
     raceXp: 230,
     positionXp: [130, 95, 70, 50, 32],
-    championshipCredits: [6800, 5000, 3600, 2600, 1800],
+    championshipCredits: [7600, 6200, 5100, 4200, 3450],
     championshipXp: [650, 490, 360, 260, 180],
   },
   A: {
-    raceCredits: 3000,
-    positionCredits: [1600, 1150, 820, 560, 380],
+    raceCredits: 3600,
+    positionCredits: [1750, 1450, 1180, 950, 750],
     raceXp: 320,
     positionXp: [180, 130, 95, 68, 44],
-    championshipCredits: [9800, 7200, 5400, 3800, 2700],
+    championshipCredits: [11000, 9000, 7500, 6200, 5100],
     championshipXp: [900, 680, 500, 360, 250],
   },
   S: {
-    raceCredits: 4300,
-    positionCredits: [2300, 1650, 1200, 820, 540],
+    raceCredits: 5200,
+    positionCredits: [2500, 2100, 1750, 1450, 1200],
     raceXp: 440,
     positionXp: [240, 180, 130, 90, 60],
-    championshipCredits: [14000, 10400, 7800, 5700, 4000],
+    championshipCredits: [15500, 12800, 10600, 8800, 7300],
     championshipXp: [1250, 940, 700, 500, 350],
   },
 }
 
 /** Replays pay a reduced exhibition reward and never pay the championship bonus twice. */
-export const REPLAY_REWARD_MULTIPLIER = 0.4
+export const REPLAY_REWARD_MULTIPLIER = 0.5
 
 /** Fictional driver names for the four existing AI profiles. */
 export const RIVAL_PROFILES: ReadonlyArray<{

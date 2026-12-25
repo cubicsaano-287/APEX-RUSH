@@ -8,7 +8,7 @@ import {
   getCircuit,
   type CircuitDefinition,
 } from './circuits'
-import { buildGhostTrack } from './ghost'
+import { buildGhostTrack } from './ghostTrack'
 import {
   GHOST_FRAME_STRIDE,
   MAX_GHOST_FRAMES,

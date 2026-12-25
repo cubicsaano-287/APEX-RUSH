@@ -79,7 +79,7 @@ export class Vehicle {
     this.body = world.createRigidBody(
       RAPIER.RigidBodyDesc.dynamic()
         .setTranslation(0, CAR.spawnHeight, 0)
-        .setLinearDamping(0.015)
+        .setLinearDamping(CAR.linearDamping)
         .setAngularDamping(0.06)
         .setCanSleep(false)
         .setCcdEnabled(true),
@@ -227,7 +227,10 @@ export class Vehicle {
         // Nitro raises the engine force and the speed at which power fades.
         const topSpeed = topSpeedBase + NITRO.speedBonus * tuning.nitroMul * boost
         // Transmission lowers powerFadeMul, which keeps more power at high speed.
-        const fade = Math.max(0.12, 1 - Math.pow(Math.max(0, speed) / topSpeed, 2) * tuning.powerFadeMul)
+        // Power fades to zero at the top-speed limit, so the car cannot drive
+        // past its design speed; drag settles the real terminal speed a little
+        // below the limit (see computeVehicleStats in vehicles/stats.ts).
+        const fade = Math.max(0, 1 - Math.pow(Math.max(0, speed) / topSpeed, 2) * tuning.powerFadeMul)
         const boostMul = 1 + NITRO.engineBoost * tuning.nitroMul * boost
         engine = CAR.maxEngineForce * tuning.engineForceMul * tuning.driveMul * throttle * fade * boostMul
       }

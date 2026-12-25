@@ -28,7 +28,12 @@ export interface AIDifficulty {
   launch: number
   /** Pace steadiness (1 = metronomic, lower = drifting pace). */
   consistency: number
-  /** How much of the car's wet-weather grip loss the driver adapts for. */
+  /**
+   * How much of the car's wet-weather grip loss the driver adapts for. All
+   * levels use the same value: a different value per level compressed the
+   * level gaps in the rain (Normal nearly matched Hard), so every level now
+   * slows by the same wet factor and keeps its dry pace step on a wet track.
+   */
   wetAdapt: number
   /** Look-ahead multiplier applied to the circuit's Expert look-ahead base. */
   look: number
@@ -37,75 +42,115 @@ export interface AIDifficulty {
 export const AI_DIFFICULTY_ORDER: readonly AIDifficultyId[] = ['beginner', 'normal', 'hard', 'expert']
 
 /**
+ * Pace factor of the slowest level (Beginner). Expert is 1.0. The levels sit
+ * at equal ratios above this value (see AI_PACE).
+ */
+const AI_MIN_PACE = 0.905
+
+/**
+ * Build one difficulty from a single pace factor. Speed on straights scales
+ * with pace, corner and braking limits scale with pace squared (so corner and
+ * braking speeds also scale with pace), and look-ahead grows with the same
+ * normalized pace. Because every limit moves by the same ratio per level, the
+ * lap-time gap between two levels is the same share on fast and technical
+ * circuits, and the level order stays the same. Race craft values (attack,
+ * defence, mistakes, launch, consistency, wet adaptation) are set per level.
+ */
+function pacedDifficulty(base: {
+  id: AIDifficultyId
+  label: string
+  description: string
+  /** Speed factor of the level on straights (Expert = 1). */
+  pace: number
+  attack: number
+  defence: number
+  mistakes: number
+  launch: number
+  consistency: number
+}): AIDifficulty {
+  const round3 = (n: number) => Math.round(n * 1000) / 1000
+  const t = (base.pace - AI_MIN_PACE) / (1 - AI_MIN_PACE)
+  return {
+    id: base.id,
+    label: base.label,
+    description: base.description,
+    corner: round3(0.975 * base.pace * base.pace),
+    brake: round3(0.975 * base.pace * base.pace),
+    top: round3(base.pace),
+    exit: round3(Math.pow(base.pace, 2.6)),
+    attack: base.attack,
+    defence: base.defence,
+    mistakes: base.mistakes,
+    launch: base.launch,
+    consistency: base.consistency,
+    wetAdapt: 1.0,
+    look: round3(0.55 + 0.45 * t),
+  }
+}
+
+/**
+ * Single pace factor per level. These values give about the same lap-time
+ * step (about 3%) between every pair of levels on all five circuits: speed
+ * gains from the pace factor shrink near the car's physical limit, so Hard
+ * sits a little lower than an even pace split would put it.
+ */
+export const AI_PACE: Record<AIDifficultyId, number> = {
+  beginner: 0.905,
+  normal: 0.942,
+  hard: 0.962,
+  expert: 1.0,
+}
+
+/**
  * Difficulty presets. Each one changes how close a driver gets to the car's
  * real limits: braking points, corner speed, throttle use, mistakes and race
  * craft. Vehicle power, grip and weight are never changed.
  */
 export const AI_DIFFICULTIES: Record<AIDifficultyId, AIDifficulty> = {
-  beginner: {
+  beginner: pacedDifficulty({
     id: 'beginner',
     label: 'BEGINNER',
     description: 'Slower pace, early braking, careful corners and few overtaking moves.',
-    corner: 0.77,
-    brake: 0.77,
-    top: 0.9,
-    exit: 0.72,
+    pace: AI_PACE.beginner,
     attack: 0.55,
     defence: 0.55,
     mistakes: 0.9,
     launch: 0.72,
     consistency: 0.86,
-    wetAdapt: 0.9,
-    look: 0.55,
-  },
-  normal: {
+  }),
+  normal: pacedDifficulty({
     id: 'normal',
     label: 'NORMAL',
     description: 'Competent racing lines, sensible corner speeds and occasional mistakes.',
-    corner: 0.845,
-    brake: 0.845,
-    top: 0.955,
-    exit: 0.85,
+    pace: AI_PACE.normal,
     attack: 0.78,
     defence: 0.78,
     mistakes: 0.5,
     launch: 0.88,
     consistency: 0.93,
-    wetAdapt: 0.95,
-    look: 0.68,
-  },
-  hard: {
+  }),
+  hard: pacedDifficulty({
     id: 'hard',
     label: 'HARD',
     description: 'Competitive braking, strong corners, better passing and faster laps.',
-    corner: 0.892,
-    brake: 0.898,
-    top: 0.991,
-    exit: 0.955,
+    pace: AI_PACE.hard,
     attack: 0.92,
     defence: 0.92,
     mistakes: 0.16,
     launch: 0.97,
     consistency: 0.97,
-    wetAdapt: 1.0,
-    look: 0.85,
-  },
-  expert: {
+  }),
+  expert: pacedDifficulty({
     id: 'expert',
     label: 'EXPERT',
     description: 'Optimised lines, late braking, hard clean racing and near-limit pace.',
-    corner: 0.975,
-    brake: 0.975,
-    top: 1.0,
-    exit: 1.0,
+    pace: AI_PACE.expert,
     attack: 1.0,
     defence: 1.0,
     mistakes: 0.06,
     launch: 1.0,
     consistency: 0.99,
-    wetAdapt: 1.05,
-    look: 1.0,
-  },
+  }),
 }
 
 export const DEFAULT_AI_DIFFICULTY: AIDifficultyId = 'normal'

@@ -1,5 +1,5 @@
 import { SECTOR_COUNT } from './circuits'
-import { ghostTimeAtProgress, type GhostTrack } from './ghost'
+import { ghostTimeAtProgress, type GhostTrack } from './ghostTrack'
 import type { LapResult, SectorEvent, TimingEvent } from './types'
 
 /** Records and ghost used as the reference pace for the current session. */

@@ -48,6 +48,9 @@ const ttData = await import('../game/timetrial/saveData')
 const ttRecords = await import('../game/timetrial/records')
 const circuitsMod = await import('../game/timetrial/circuits')
 const envMod = await import('../game/environments')
+const careerModel = await import('./careerModel')
+const aiConfigMod = await import('../game/aiConfig')
+const careerAiMod = await import('../game/career/ai')
 
 // ---------------------------------------------------------------- harness
 
@@ -328,6 +331,8 @@ section('career mode')
   eq(replay.improved, false, 'worse replay does not replace the stored result')
   eq(replay.storedPosition, 1, 'stored position unchanged')
   eq(replay.attempts, 2, 'attempts counted')
+  // Replay multiplier is the one value the payout and results text share.
+  eq(replay.credits.race, Math.round((catalog.CAREER_REWARDS.D.raceCredits + catalog.CAREER_REWARDS.D.positionCredits[3]) * catalog.REPLAY_REWARD_MULTIPLIER), 'replay pays the shared multiplier')
   eq(replay.credits.championshipBonus, 0, 'no second championship bonus')
   ok(replay.credits.race > 0 && replay.credits.race < last!.credits.race, 'replay pays reduced race credits')
   eq(getSave().profile.credits, creditsBefore + replay.credits.total, 'replay credits added')
@@ -731,6 +736,165 @@ section('balance and economy')
   )
   ok(summary !== null && summary.championshipComplete, 'tier D championship still completes with a P2 finish')
   ok(levelInfo(getSave().profile.xp).level >= 2, 'one tier D championship reaches driver level 2')
+}
+
+// ------------------------------------------------------- vehicle top speeds
+
+section('vehicle top speed accuracy')
+{
+  // Straight-line terminal speeds measured in the real physics (headless
+  // Chrome, 120 s full throttle on flat ground). The garage sheet must match
+  // them, not the design limit.
+  const measuredStock: Record<string, number> = {
+    'kestrel-07': 117.5,
+    'kestrel-enduro': 118.9,
+    'vesper-gt': 128.7,
+    'vortex-fw': 131.7,
+    'talon-gt': 142.3,
+    'talon-r': 142.6,
+    'aurelia-rs': 146.2,
+    'apex-fw': 149.0,
+    'sovereign-s': 156.4,
+    'sovereign-24': 153.5,
+    'apex-gp': 159.3,
+  }
+  const measuredMaxed: Record<string, number> = {
+    'kestrel-07': 136.1,
+    'talon-gt': 164.7,
+    'sovereign-s': 180.9,
+    'apex-gp': 184.1,
+  }
+  const allMax = { engine: 5, transmission: 5, suspension: 5, brakes: 5, tyres: 5, nitro: 5 }
+  const stockSheet: Record<string, ReturnType<typeof garageMod.computeVehicleStats>> = {}
+  for (const def of defsMod.VEHICLE_DEFINITIONS) {
+    const stock = garageMod.computeVehicleStats(upgradesMod.applyUpgrades(def.physics, upgradesMod.emptyUpgradeLevels()))
+    const maxed = garageMod.computeVehicleStats(upgradesMod.applyUpgrades(def.physics, allMax))
+    stockSheet[def.id] = stock
+    const designMph = 56 * def.physics.topSpeedMul * 2.2369362920544
+    ok(stock.raw.topSpeedMph < designMph, `${def.id} garage top speed stays below the design limit`)
+    near(stock.raw.topSpeedMph, measuredStock[def.id], 1.5, `${def.id} garage top speed matches the measured physics`)
+    eq(garageMod.statRawTexts(stock).topSpeed, `${stock.raw.topSpeedMph} MPH`, `${def.id} top speed text uses the same value`)
+    ok(maxed.raw.topSpeedMph > stock.raw.topSpeedMph, `${def.id} upgrades raise the displayed top speed`)
+    ok(maxed.raw.topSpeedMph / stock.raw.topSpeedMph <= 1.2, `${def.id} full-set top speed gain stays bounded (${(maxed.raw.topSpeedMph / stock.raw.topSpeedMph).toFixed(3)})`)
+    if (measuredMaxed[def.id] !== undefined) {
+      near(maxed.raw.topSpeedMph, measuredMaxed[def.id], 1.5, `${def.id} maxed garage top speed matches the measured physics`)
+    }
+    ok(stock.raw.topSpeedMph <= 200, `${def.id} top speed fits the HUD gauge`)
+  }
+  // Within each discipline, displayed top speed rises with tier.
+  for (const discipline of defsMod.DISCIPLINES) {
+    const list = defsMod.VEHICLE_DEFINITIONS.filter((v) => v.discipline === discipline)
+    for (let i = 1; i < list.length; i++) {
+      ok(
+        stockSheet[list[i].id].raw.topSpeedMph > stockSheet[list[i - 1].id].raw.topSpeedMph &&
+          stockSheet[list[i].id].topSpeed > stockSheet[list[i - 1].id].topSpeed,
+        `${discipline}: ${list[i].id} shows a higher top speed than ${list[i - 1].id}`,
+      )
+    }
+  }
+  // The engine upgrade highlight shows the same sheet values as before and after.
+  const base = defsMod.getVehicleDefinition('talon-gt')!
+  const before = upgradesMod.applyUpgrades(base.physics, upgradesMod.emptyUpgradeLevels())
+  const after = upgradesMod.applyUpgrades(base.physics, { ...upgradesMod.emptyUpgradeLevels(), engine: 1 })
+  const hl = upgradesMod.getUpgradeHighlights('engine', before, after)
+  const speedRow = hl.find((h) => h.label === 'TOP SPEED')
+  const sheetAfter = garageMod.computeVehicleStats(after)
+  ok(!!speedRow && speedRow.from === `${stockSheet['talon-gt'].raw.topSpeedMph} MPH` && speedRow.to === `${sheetAfter.raw.topSpeedMph} MPH`, 'engine upgrade highlight uses the real top speed')
+}
+
+// ------------------------------------------------ full career progression
+
+section('career progression (full model)')
+{
+  // Every tier in order, with the real entry checks, purchases and unlocks.
+  // Wrap the driver level check: min levels are 2..6 (1000..5000 XP).
+  const dominant = careerModel.simulateCareer(careerModel.OUTCOME_PROFILES[0])
+  eq(dominant.finalTier, 'S', 'dominant player unlocks Tier S')
+  eq(dominant.championshipsCompleted, 13, 'dominant player completes all 13 championships')
+  eq(dominant.roundsCompleted, 37, 'dominant player completes all 37 rounds')
+  eq(dominant.replaysForCredits, 0, 'dominant player needs no replay for credits')
+  ok(dominant.owned.length === 8, 'dominant player buys the 7 required-path cars')
+  const sovereignS = defsMod.getVehicleDefinition('sovereign-s')!
+  ok(dominant.credits >= sovereignS.unlock.price, `first-pass credits buy the Sovereign S (${dominant.credits} >= ${sovereignS.unlock.price})`)
+  ok(levelInfo(dominant.xp).level >= 6, 'dominant player meets every driver level requirement')
+  for (const t of dominant.tiers) {
+    ok(t.startCredits >= 0 && t.endCredits >= 0, `tier ${t.tier} credits stay valid`)
+    ok(t.championshipsCompleted > 0, `tier ${t.tier} completes at least one championship`)
+  }
+
+  const strong = careerModel.simulateCareer(careerModel.OUTCOME_PROFILES[1])
+  eq(strong.finalTier, 'S', 'P2 player unlocks Tier S')
+  ok(strong.championshipsCompleted >= 10, `P2 player completes the open championships (${strong.championshipsCompleted})`)
+  ok(strong.credits > 0, 'P2 player is never blocked by credits')
+
+  const midfield = careerModel.simulateCareer(careerModel.OUTCOME_PROFILES[2])
+  eq(midfield.finalTier, 'S', 'P3 player unlocks Tier S')
+  ok(midfield.replaysForCredits <= 10, `P3 player needs only a few replays (${midfield.replaysForCredits})`)
+
+  const privateer = careerModel.simulateCareer(careerModel.OUTCOME_PROFILES[3])
+  eq(privateer.finalTier, 'S', 'P4 player unlocks Tier S')
+  ok(privateer.replaysForCredits <= 40, `P4 player needs a bounded amount of replaying (${privateer.replaysForCredits})`)
+
+  const tail = careerModel.simulateCareer(careerModel.OUTCOME_PROFILES[4])
+  eq(tail.finalTier, 'S', 'P5 player unlocks Tier S')
+  ok(tail.replaysForCredits <= 60, `P5 player needs a bounded amount of replaying (${tail.replaysForCredits})`)
+  ok(tail.tiers[1].replaysForCredits >= 1, 'P5 needs one replay to reach driver level 2')
+
+  // Reward tables: positions pay less than P1, tiers pay more than the tier below.
+  const tiers: Array<'D' | 'C' | 'B' | 'A' | 'S'> = ['D', 'C', 'B', 'A', 'S']
+  for (let i = 0; i < tiers.length; i++) {
+    const rw = catalog.CAREER_REWARDS[tiers[i]]
+    for (let p = 1; p < rw.positionCredits.length; p++) {
+      ok(rw.positionCredits[p] < rw.positionCredits[p - 1], `${tiers[i]} position credits fall from P${p} to P${p + 1}`)
+      ok(rw.championshipCredits[p] < rw.championshipCredits[p - 1], `${tiers[i]} championship credits fall from P${p} to P${p + 1}`)
+    }
+    ok(rw.raceCredits > 0 && rw.championshipCredits[0] > 0, `${tiers[i]} pays race and title credits`)
+    if (i > 0) {
+      const prev = catalog.CAREER_REWARDS[tiers[i - 1]]
+      ok(rw.raceCredits > prev.raceCredits && rw.championshipCredits[0] > prev.championshipCredits[0], `${tiers[i]} pays more than ${tiers[i - 1]}`)
+    }
+  }
+  ok(catalog.REPLAY_REWARD_MULTIPLIER === 0.5, 'replay multiplier is 50%')
+  // A full first pass funds at least one expensive upgrade set at the end.
+  let sUpgrade = 0
+  for (const c of upgradesMod.UPGRADE_CATEGORIES) for (let l = 1; l <= upgradesMod.MAX_UPGRADE_LEVEL; l++) sUpgrade += upgradesMod.getUpgradeLevelCost(c.id, l, 'S')
+  ok(dominant.credits - sovereignS.unlock.price >= 0, 'first pass leaves credits after an S flagship')
+  ok(dominant.credits >= sUpgrade, `first-pass credits cover a full S upgrade set (${dominant.credits} >= ${sUpgrade})`)
+  resetSave()
+}
+
+// ------------------------------------------------------- AI difficulty presets
+
+section('AI difficulty presets')
+{
+  const ids: Array<'beginner' | 'normal' | 'hard' | 'expert'> = ['beginner', 'normal', 'hard', 'expert']
+  const list = ids.map((id) => aiConfigMod.AI_DIFFICULTIES[id])
+  // Every pace limit rises with the difficulty level, and the single pace
+  // factor stays in the same order.
+  for (let i = 1; i < list.length; i++) {
+    const a = list[i - 1]
+    const b = list[i]
+    ok(b.corner > a.corner && b.brake > a.brake && b.top > a.top && b.exit > a.exit && b.look > a.look, `${b.id} has higher corner, brake, top, exit and look than ${a.id}`)
+    ok(b.consistency > a.consistency && b.launch > a.launch && b.mistakes < a.mistakes, `${b.id} is steadier, launches better and makes fewer mistakes than ${a.id}`)
+    ok(aiConfigMod.AI_PACE[b.id] > aiConfigMod.AI_PACE[a.id], `AI_PACE rises from ${a.id} to ${b.id}`)
+  }
+  for (const d of list) {
+    // Corner and brake limits are the pace factor squared (times the top cap),
+    // so lap-time steps stay even across fast and technical circuits.
+    near(d.corner, 0.975 * d.top * d.top, 0.002, `${d.id} corner limit derives from its pace`)
+    near(d.brake, d.corner, 0.0001, `${d.id} brake limit equals its corner limit`)
+    ok(d.corner > 0.6 && d.corner <= 1 && d.top > 0.8 && d.top <= 1, `${d.id} limits stay in range`)
+  }
+  ok(Math.abs(list[3].corner - 0.975) < 1e-9 && list[3].top === 1, 'Expert stays at the old limit values')
+  ok(list.every((d) => d.wetAdapt === 1), 'every level adapts to a wet track by the same amount')
+  // Wet limits still fall with the same pace step, so rain keeps the level order.
+  for (const d of list) {
+    near(d.corner * (1 - 0.35 * 1.32 * d.wetAdapt), 0.975 * d.top * d.top * (1 - 0.35 * 1.32), 0.002, `${d.id} wet corner limit keeps its pace scaling`)
+  }
+  // The Career overlay replaces the pace baseline, so preset pace changes do
+  // not alter championship AI.
+  const careerAi = careerAiMod.buildCareerAIProfiles({ grip: 0.8, brake: 0.8, pace: 0.9, consistency: 0.7, aggression: 0.5, defend: 0.5, nitro: 0.5 } as never)
+  ok(careerAi.length === 4 && careerAi.every((p) => p.career?.corner === 0.8 && p.career?.top === 0.9), 'Career rivals still use the championship overlay')
 }
 
 // ---------------------------------------------------------------- summary

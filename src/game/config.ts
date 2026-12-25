@@ -20,6 +20,12 @@ export const CAR = {
   spawnHeight: 0.62,
   maxEngineForce: 3200,
   maxSpeed: 56,
+  /**
+   * Linear damping of the car body (1/s). Together with the power fade this
+   * sets the real terminal speed slightly below maxSpeed * topSpeedMul.
+   * Shared with the garage stat sheet (vehicles/stats.ts).
+   */
+  linearDamping: 0.015,
   reverseForce: 1600,
   maxReverseSpeed: 14,
   brakeForce: 85,

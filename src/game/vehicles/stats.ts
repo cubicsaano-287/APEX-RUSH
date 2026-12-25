@@ -29,13 +29,40 @@ function effective(t: VehicleTuning | EffectiveVehicleTuning): EffectiveVehicleT
 }
 
 /**
+ * Real straight-line top speed in m/s for a tuning, from the same forces the
+ * physics uses: two driven rear wheels, power fading to zero at the fade
+ * limit, and body linear damping. Drag settles the car below the fade limit.
+ * Measured against the in-game physics for every car (stock and fully upgraded).
+ */
+export function terminalTopSpeedMs(t: EffectiveVehicleTuning): number {
+  const limit = CAR.maxSpeed * t.topSpeedMul
+  const force0 = 2 * CAR.maxEngineForce * t.engineForceMul * t.driveMul
+  const dragK = t.massKg * CAR.linearDamping
+  const fade = (v: number): number => Math.max(0, 1 - (v / limit) * (v / limit) * t.powerFadeMul)
+  // Power reaches zero at this speed: the design limit, stretched by a
+  // transmission upgrade (powerFadeMul < 1 keeps power longer).
+  const fadeCap = limit / Math.sqrt(Math.max(0.05, t.powerFadeMul))
+  // net(0) > 0 and net(fadeCap) < 0: bisect the equilibrium speed.
+  const net = (v: number): number => force0 * fade(v) - dragK * v
+  let lo = 0
+  let hi = fadeCap
+  for (let i = 0; i < 40; i++) {
+    const mid = (lo + hi) / 2
+    if (net(mid) > 0) lo = mid
+    else hi = mid
+  }
+  return (lo + hi) / 2
+}
+
+/**
  * Garage ratings and raw setup values derived from the same tuning that feeds
  * Vehicle. Base tuning and upgrade tuning both flow through here, so the
  * garage numbers always match the car physics.
  */
 export function computeVehicleStats(tuning: VehicleTuning | EffectiveVehicleTuning): VehicleStatSheet {
   const t = effective(tuning)
-  const topSpeedMph = CAR.maxSpeed * t.topSpeedMul * 2.2369362920544
+  // Displayed top speed is the speed the car really reaches on a straight.
+  const topSpeedMph = terminalTopSpeedMs(t) * 2.2369362920544
   // Engine + drivetrain determine the force delivered to the wheels.
   const engineForceN = CAR.maxEngineForce * t.engineForceMul * t.driveMul
   const thrustToWeight = engineForceN / t.massKg
@@ -51,7 +78,7 @@ export function computeVehicleStats(tuning: VehicleTuning | EffectiveVehicleTuni
   const nitroIndex = t.nitroMul * (0.55 + 0.25 * t.nitroCapacityMul + 0.2 * t.nitroRegenMul)
 
   return {
-    topSpeed: rate(topSpeedMph, 100, 170),
+    topSpeed: rate(topSpeedMph, 105, 185),
     acceleration: rate(accelIndex, 2.8, 6.2),
     handling: rate(handlingIndex, 0.42, 0.72),
     braking: rate(brakeForce, 70, 115),
