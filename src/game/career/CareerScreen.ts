@@ -681,6 +681,15 @@ export class CareerScreen {
             </div>
           </div>
         </div>
+        <div class="cr-mobile-cta">
+          <div class="cr-mobile-cta-meta">
+            <span class="cr-mobile-cta-kicker">ROUND ${event.round} / ${totalRounds} · ${esc(champ.short)} · ${event.laps} LAPS</span>
+            <span class="cr-mobile-cta-title">${esc(event.name)}</span>
+          </div>
+          <button type="button" class="cr-btn cr-btn--primary cr-btn--enter cr-mobile-enter" data-action="enter" data-event-id="${event.id}" data-can-enter="${entry.canEnter}" ${entry.canEnter && !this.launching ? '' : 'disabled'}>
+            ${this.launching ? 'LOADING GRID…' : esc(enterLabel)} <span aria-hidden="true">→</span>
+          </button>
+        </div>
       </div>`
 
     const newScroll = this.root.querySelector<HTMLElement>('#cr-scroll')

@@ -248,11 +248,16 @@ export function evaluateCareerRequirement(career: CareerSaveData, requirement: s
             : `Win the ${rec?.title ?? '24-Hour Endurance World Final'}`,
       }
     }
-    case 'Win a National Open Wheel round': {
-      const wins = winsInChampionship(career, 'b-open-wheel')
+    case 'Complete the National Open Wheel Series': {
+      const rec = getChampionship('b-open-wheel')
+      const total = rec?.rounds.length ?? 0
+      const done = rec ? rec.rounds.filter((r) => !!career.results[r.id]).length : 0
+      const complete = !!career.championships['b-open-wheel']?.completed
       return {
-        met: wins >= 1,
-        detail: wins >= 1 ? 'Won a National Open Wheel round' : 'Win a National Open Wheel Series round',
+        met: complete,
+        detail: complete
+          ? 'Completed the National Open Wheel Series'
+          : `Complete ${done} / ${total} National Open Wheel Series rounds`,
       }
     }
     case 'Win the APEX Open Wheel Championship': {

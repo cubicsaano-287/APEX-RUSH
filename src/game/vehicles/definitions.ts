@@ -187,7 +187,7 @@ export const VEHICLE_DEFINITIONS: readonly VehicleDefinition[] = [
     defaultPaint: CRIMSON,
     defaultWheels: 'gunmetal',
     physics: { massKg: 980, engineForceMul: 1.28, topSpeedMul: 1.21, brakeForceMul: 1.21, gripMul: 1.23, steerMul: 1.07, nitroMul: 1.1 },
-    unlock: { price: 39000, minLevel: 3, championship: 'Complete 3 Endurance rounds' },
+    unlock: { price: 30000, minLevel: 3, championship: 'Complete 3 Endurance rounds' },
   },
   {
     id: 'aurelia-rs',
@@ -201,7 +201,7 @@ export const VEHICLE_DEFINITIONS: readonly VehicleDefinition[] = [
     defaultPaint: PEARL,
     defaultWheels: 'silver',
     physics: { massKg: 880, engineForceMul: 1.36, topSpeedMul: 1.23, brakeForceMul: 1.19, gripMul: 1.25, steerMul: 1.16, nitroMul: 1.2 },
-    unlock: { price: 48000, minLevel: 4 },
+    unlock: { price: 38000, minLevel: 4 },
   },
   {
     id: 'apex-fw',
@@ -215,7 +215,7 @@ export const VEHICLE_DEFINITIONS: readonly VehicleDefinition[] = [
     defaultPaint: ORANGE,
     defaultWheels: 'gold',
     physics: { massKg: 690, engineForceMul: 1.34, topSpeedMul: 1.24, brakeForceMul: 1.22, gripMul: 1.28, steerMul: 1.2, nitroMul: 1.22 },
-    unlock: { price: 58000, minLevel: 4, championship: 'Win a National Open Wheel round' },
+    unlock: { price: 44000, minLevel: 4, championship: 'Complete the National Open Wheel Series' },
   },
   {
     id: 'sovereign-s',

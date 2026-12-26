@@ -164,11 +164,11 @@ export const CAREER_REWARDS: Record<CareerTier, CareerTierRewards> = {
     championshipXp: [650, 490, 360, 260, 180],
   },
   A: {
-    raceCredits: 3600,
-    positionCredits: [1750, 1450, 1180, 950, 750],
+    raceCredits: 4900,
+    positionCredits: [2500, 2080, 1700, 1370, 1080],
     raceXp: 320,
     positionXp: [180, 130, 95, 68, 44],
-    championshipCredits: [11000, 9000, 7500, 6200, 5100],
+    championshipCredits: [15000, 12400, 10400, 8600, 7100],
     championshipXp: [900, 680, 500, 360, 250],
   },
   S: {
