@@ -137,8 +137,10 @@ the post-deployment validation pass (see
   Chromium emulation; the headless software renderer is far below real speed.
 - **Slow-network load times were measured with browser throttling**
   (600 kbps, 60 ms latency, CDP emulation), not on a real mobile network.
-- **Worker cache headers were verified with a local Worker test** (15/15
-  checks) against a mock asset binding. The production headers must be
-  re-checked on the live site after the next deploy.
+- **Worker cache headers were verified two ways:** a local Worker test
+  (15/15 checks) against a mock asset binding, and HTTP probes of the live
+  site after the 26 December 2026 deploy (hashed `/assets/` files return
+  `public, max-age=31536000, immutable` with ETag and 304; HTML, SPA fallback
+  and models revalidate; API replies are `no-store`).
 - **Wet career rounds were not raced** in the distance test pass; only night
   dry rounds were driven.

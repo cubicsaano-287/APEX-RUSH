@@ -1,15 +1,15 @@
 # APEX RUSH — Public Alpha Post-Deployment Validation & Optimisation Report
 
 Date: 26 December 2026
-Base: commit `77c5702` on `main` (live RC1, v1.0.0-alpha).
-Build tested: production static build (`vite preview`, `http://127.0.0.1:4173`)
-and the `freebuff-sites-build/` Worker output (local Worker test only).
+Base: commit `77c5702` on `main` (RC1, v1.0.0-alpha), then commit `7a6ac89`.
+Build tested: production static build (`vite preview`, `http://127.0.0.1:4173`),
+the `freebuff-sites-build/` Worker output and the live site.
 
-**Status: CHANGES READY, NOT COMMITTED, NOT PUSHED, NOT DEPLOYED**
+**Status: DEPLOYED TO PRODUCTION AND VERIFIED**
 
-The live site still serves RC1 (`assets/index-m7N-qUUT.js`,
-`assets/index-NzCt4TNz.css`). The changes in this pass are in the working
-tree. They need approval before commit, push and deploy.
+Commit `7a6ac89` was pushed to `main`, then deployed to preview and to
+production on 26 December 2026 (section 8). The live site now serves
+`assets/index-BmFkzvqx.js`, `assets/index-ocC_lWuO.css` and the new Worker.
 
 ---
 
@@ -149,6 +149,9 @@ deployed.
 
 ## 5. Tests performed (final build, 26 December 2026)
 
+The live-site checks in this table were read-only probes of the RC1 host
+before the deploy. Section 8 has the checks on the new live build.
+
 Automated checks — all on the final working tree / `vite preview` build:
 
 | Test | What it checks | Result |
@@ -182,9 +185,7 @@ Not performed in this pass:
 - Full 31-round driving run, 20-run AI benchmark, long-distance races (see
   RC1 report; gameplay code unchanged).
 - Chrome software-GL smoke (Edge software GL and Chrome hardware GL were run).
-- Live-site smoke of the new build: the new build is not deployed. After an
-  approved deploy, repeat the live probes and the live `rcCareer` run, and
-  confirm the new `/assets/*` cache headers on the live host.
+- Live-site smoke of the new build: done after the deploy (section 8).
 
 Needs real devices or human players (not automated):
 
@@ -213,11 +214,8 @@ Full list in `docs/release/KNOWN-ISSUES.md`. Open items after this pass:
 
 ## 7. Recommended next milestone
 
-1. **Approve and deploy this pass:** commit, push, `bun run build:site`,
-   deploy to preview, verify, then deploy to production. After the deploy:
-   re-check the live `/assets/*` `Cache-Control: immutable` header, ETag/304,
-   HTML revalidation and API `no-store`; run `rcCareer.ts` (live base) and a
-   short live smoke.
+1. **Done — deploy this pass:** commit `7a6ac89` pushed, preview and production
+   deployed, live cache headers and live smoke verified (section 8).
 2. **Public Alpha RC2 / real-device validation:** test on one real Android
    phone and one real iPhone (load time on mobile data, the showroom loading
    notice, touch controls, rotation, audio), plus desktop Firefox if it is
@@ -227,3 +225,49 @@ Full list in `docs/release/KNOWN-ISSUES.md`. Open items after this pass:
 4. **After that, a dedicated AI/balance pass:** traffic incidents, slow laps,
    Desert Hard → Expert gap, wet gaps, finished AI behaviour. Keep changes
    isolated and re-run the AI benchmark.
+
+## 8. Deploy and live verification (26 December 2026)
+
+- Commit `7a6ac89` ("Post-deployment alpha pass: faster menu start, asset
+  cache, lazy screens") pushed to `origin/main` (exit 0).
+- `bun run build:site`: exit 0; `worker.js` 39,091 B; new entry
+  `assets/index-BmFkzvqx.js`, CSS `assets/index-ocC_lWuO.css`.
+- Preview deploy: requestId `apex-rush-7a6ac89-preview-01`, state succeeded,
+  completed 23:01:42 UTC; `sites inspect` shows preview `published: true`.
+  The preview URL served the new build and the new cache headers (the first
+  request after the deploy still returned the old cached HTML once; the next
+  request returned the new build).
+- Production deploy: requestId `apex-rush-7a6ac89-prod-01`, state succeeded,
+  completed 23:02:39 UTC; `sites inspect` shows production `published: true`
+  with the new deploy time.
+- Live host `https://apex-rush.freebuff.site` after the deploy:
+
+| Request | Result |
+| --- | --- |
+| `/` | 200, `public, max-age=0, must-revalidate`; links `assets/index-BmFkzvqx.js` and `assets/index-ocC_lWuO.css`; HTML contains the boot loader (`LOADING SHOWROOM`) |
+| `/assets/index-BmFkzvqx.js` | 200 `text/javascript`, `Cache-Control: public, max-age=31536000, immutable`, ETag `"09a0f5731369497bfc7ba03ee5f7a934"`; contains `V1.0.0-ALPHA` twice and `LOADING VEHICLE MODEL` |
+| Entry JS with `If-None-Match` | 304 Not Modified, same ETag, `public, max-age=31536000, immutable` |
+| `/assets/index-ocC_lWuO.css` | 200 `text/css`, `public, max-age=31536000, immutable`, ETag; 304 with the same ETag; contains `mm-showroom-loading` |
+| Lazy chunks (`garage`, `CareerScreen`, `TimeTrialScreen`, `save`) | 200, `public, max-age=31536000, immutable` |
+| `/models/cars/kestrel-07.glb` | 200, `public, max-age=0, must-revalidate`, ETag |
+| `/career/deep-link` (SPA fallback) | 200 `text/html`, `public, max-age=0, must-revalidate` |
+| `/api/health` | 200, `Cache-Control: no-store` |
+| `/api/leaderboard?circuit=coastal` | 200 |
+| `/favicon.ico` / `/favicon.svg` | 200 `text/html` (fallback) / 200 `image/svg+xml` |
+
+- Live smoke tests against `https://apex-rush.freebuff.site/` in headless
+  Chrome 159 (hardware GL):
+  - `postPerf.ts` with live base: **14/14**, 0 page errors. Boot loader shown
+    and removed; menu usable with the selected car before the 11-model
+    preload; all 11 models loaded once; throttled 600 kbps load shows only
+    `kestrel-07.glb` at menu; garage loading notice and swap work; direct
+    link `?play=1&weather=rain` starts in rain and `?play=1` uses the saved
+    clear weather; Career and Time Trial open lazily.
+  - `rcCareer.ts` with live base: **18/18**. Desktop dock and bottom bar at
+    1280×720, 1366×768, 1440×900, 1280×800, 1024×600, 800×600; landscape and
+    small-phone touch sizes; a real mouse click on the pinned ENTER RACE at
+    1280×720 started the Career race from the deployed build; 0 page errors.
+- Remaining on this deploy: the checks above are automated (headless Chrome
+  and HTTP probes). Real browsers on real devices, audible audio and a
+  human playthrough are still not verified; see section 6 and
+  `docs/release/KNOWN-ISSUES.md`.
