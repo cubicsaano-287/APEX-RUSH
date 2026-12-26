@@ -159,7 +159,20 @@ class MeshBuilder {
   }
 }
 
+/**
+ * Low-poly family look: flat face normals (one normal per triangle, no smoothing).
+ * The vertex positions do not change; only the shading becomes faceted, like the
+ * Poly Molly palette cars.
+ */
+function flatNormals(tris: RawTri[]): [number, number, number][][] {
+  return tris.map((t) => {
+    const n = faceNormal(t.p)
+    return [n, n, n]
+  })
+}
+
 /** Per-corner normals: area-weighted average of adjacent faces that are within 42 degrees. */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 function smoothNormals(tris: RawTri[]): [number, number, number][][] {
   interface Face { n: [number, number, number]; area: number; w: string[] }
   const faces: Face[] = tris.map((t) => {
@@ -384,7 +397,7 @@ function buildCar(spec: CarSpec): void {
   })
 
   // ---- body
-  const bodyN = smoothNormals(bodyTris)
+  const bodyN = flatNormals(bodyTris)
   const paint = new MeshBuilder()
   bodyTris.forEach((t, i) => paint.addTriangle(t.p, bodyN[i]))
 
@@ -430,7 +443,7 @@ function buildCar(spec: CarSpec): void {
   // ---- wheels
   const wheels: GlbInput['wheels'] = wheelComps.map((w, i) => {
     const [cx, cy, cz] = w.centre
-    const wn = smoothNormals(w.comp.tris)
+    const wn = flatNormals(w.comp.tris)
     const tire = new MeshBuilder()
     const rim = new MeshBuilder()
     let rimTris = 0

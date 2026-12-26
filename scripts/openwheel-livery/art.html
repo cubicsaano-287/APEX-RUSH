@@ -1,0 +1,37 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>APEX RUSH open-wheel number plates (low-poly family style)</title>
+<body style="background:#111;color:#ccc;font:12px monospace">
+<script>
+// Number plates for the two low-poly restyled open-wheel models. Same plate
+// shape and digit style as the Poly Molly family: rounded-square cream plate
+// with bold italic dark digits.
+//   apex  -> 512x512 plate for APEX GP (#11), mapped 1:1 on the nose plate
+//            and the two rear wing endplate plates.
+//   vortex-> 1024x512 sheet for VORTEX FW (#27); the rear wing endplate
+//            quads sample the bottom-left cell (u 0..0.247, v 0.506..0.994),
+//            the same cell the supplied "numbers" sheet used.
+const PLATE='#ece5d6', DIGIT='#15181c';
+
+function plateCanvas(W, H, x, y, w, h, text){
+  const c=document.createElement('canvas'); c.width=W; c.height=H;
+  const ctx=c.getContext('2d');
+  const r=w*0.16;
+  ctx.beginPath(); ctx.roundRect(x,y,w,h,r); ctx.fillStyle=PLATE; ctx.fill();
+  ctx.save();
+  ctx.translate(x+w/2, y+h/2+2);
+  ctx.transform(1,0,-0.14,1,0,0);
+  ctx.font=`900 ${Math.round(h*0.68)}px Arial, "Arial Black", sans-serif`;
+  ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillStyle=DIGIT; ctx.fillText(text,0,0);
+  ctx.restore();
+  return c;
+}
+
+window.__art = () => ({
+  apex: plateCanvas(512, 512, 6, 6, 500, 500, '11').toDataURL('image/png'),
+  vortex: plateCanvas(1024, 512, 4, 260, 248, 248, '27').toDataURL('image/png'),
+});
+document.title='ready';
+</script>
+</body>

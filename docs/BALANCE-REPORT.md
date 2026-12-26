@@ -139,7 +139,7 @@ Wet weather, Normal / Expert: Coastal 40.38 / 39.42, Mountain 37.32 / 36.65, Neo
 - Garage screens were captured but not viewed.
 - AI results vary about 1 s between runs because real frames settle the grid cars first.
 - A white "Unauthorized" pill appears in headless screenshots. The text is not in the source. It comes from the host browser and was ignored.
-- `docs/screenshots/` (15 PNG files) is from an earlier task and was not updated.
+- `docs/screenshots/` (15 PNG files) was re-captured on 26 Dec 2026 from the current build (see MODEL-INTEGRATION-REPORT.md Addendum 4).
 
 ## 6. Remaining problems
 

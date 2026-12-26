@@ -399,3 +399,74 @@ preload without errors), real-GPU frame rate (headless SwiftShader only).
 After: `review/gallery-vesper-gt/vesper-gt-01-front34.jpg` ... `14-tt-select.jpg`
 (front34, front, front34-right, rear, rear34, custom paint+wheels, race chase, speed,
 steer, far chase, hood, night chase, rain chase, Time Trial selection).
+
+---
+
+# Addendum 4 — Low-poly family restyle (open-wheel + GT), shapes unchanged
+
+Request: the S-tier and C-tier open-wheel cars (`apex-gp`, `vortex-fw`) and the S-tier
+and A-tier GT cars (`sovereign-s`, `aurelia-rs`) should follow the low-poly family
+style of the other cars (Poly Molly palette family: flat faceted shading, garage-paint
+body + one accent colour, carbon/dark parts, gloss finish, rounded-square cream number
+plates). **The shapes must NOT change — only the decal / design.**
+
+## What changed
+
+| Car | Game file | Source (kept) | Shape |
+|---|---|---|---|
+| APEX GP (S open wheel) | `public/models/formula/apex-gp.glb` | `s-open-wheel.glb` | same vertices, nodes, wheels, triangles |
+| VORTEX FW (C open wheel) | `public/models/formula/vortex-fw.glb` | `f3.glb` | same vertices, nodes, wheels, triangles |
+| SOVEREIGN S (S GT) | `public/models/cars/s-tier-gt.glb` | `S-tier-gt.stl` | same vertices, nodes, wheels, triangles |
+| AURELIA RS (A GT) | `public/models/cars/a-tier-gt.glb` | `A-tier-gt.stl` | same vertices, nodes, wheels, triangles |
+
+No vertex position, node, wheel position, triangle or material name used by the game
+changed. Only normals, material colours/styles, textures and new number-plate quads
+(open-wheelers) were added.
+
+## Open-wheelers — `scripts/buildOpenWheelModels.ts`
+
+Reads the two source GLBs and writes the restyled copies. The sources stay untouched.
+
+- **Flat normals**: every primitive is re-emitted with one normal per triangle (faceted
+  low-poly look). Vertex positions are copied 1:1.
+- **APEX GP** (`apex-gp.glb`, 7.5 MB, 85,588 tris + 6 plate tris): `Body` = garage paint
+  (gloss, metal 0.6 / rough 0.28); `Front_Wing` and the rear wing faces (split out of
+  `Body` by region, material `Accent`) = cream `#ece5d6`; `Dark`/`Dark_2`/`Seat`/`Caliper_2`
+  = flat carbon; gold calipers; exhaust steel; `Tyres` flat rubber; `Rims` follow the
+  garage wheel style. New `Decal` plates: "11" on the nose top (tilted with the nose
+  slope) and on both rear wing endplate outer faces.
+- **VORTEX FW** (`vortex-fw.glb`, 2.5 MB, 27,556 tris): `Paint_Red` = garage paint
+  (gloss); `Paint_White` front wing = cream `#ece5d6`; `Paint_Black` = gloss carbon;
+  `Carbon`, `Seat`, `Tyre` textures removed and replaced by flat carbon / dark / rubber
+  colours; `Rim_Black` follows the garage wheel style; gold calipers and tyre marks;
+  `Decal` = new "27" plate texture for the rear wing endplate quads (the cell the old
+  "numbers" sheet used); `Lamp_Red` glows when braking.
+- **Artwork**: `scripts/openwheel-livery/art.html` draws the plates (same plate shape and
+  bold italic digits as the other cars); the rendered PNGs are
+  `scripts/openwheel-livery/apex-gp-decal.png` and `vortex-fw-decal.png`.
+- `src/game/vehicle/ImportedCar.ts`: `sow` -> `/models/formula/apex-gp.glb`,
+  `f3` -> `/models/formula/vortex-fw.glb` (all other config fields unchanged).
+
+## GT cars — `scripts/gt-livery/` + `scripts/buildGtModels.ts`
+
+- `flatNormals()` replaces `smoothNormals()` in `buildGtModels.ts`: one face normal per
+  triangle instead of the 42-degree smoothed normals. The STL -> GLB vertex positions,
+  wheel nodes, palettes and material setup are untouched.
+- New livery artwork in the family style (garage paint + one accent colour, carbon
+  blades, gloss finish, no text/logos/gradients): `scripts/gt-livery/aurelia/*.png`
+  (white body, crimson blade/stripes, cream trim, "08" plates) and
+  `scripts/gt-livery/sovereign/*.png` (midnight body, gold blade, cream trim, "01"
+  plates). Rebuilt: `a-tier-gt.glb` (2.6 MB), `s-tier-gt.glb` (2.7 MB).
+
+## Checks
+
+| Check | Result |
+|---|---|
+| `npm run typecheck` | pass |
+| `bun src/dev/selfcheck.ts` | pass (656 checks) |
+| `npm run build` | pass; `dist/models/formula/` has `apex-gp.glb` and `vortex-fw.glb`, `dist/models/cars/` has both GTs |
+| Shape check (triangle set of output vs source, open-wheelers) | APEX GP: 0 missing, 7,129 extra = rear wing tris moved to `Accent`; VORTEX FW: 27,556 / 27,556 identical; nodes identical |
+| Headless garage / customise / race / night / rain shots | 0 console errors (see galleries) |
+
+Not changed: physics, vehicle IDs, prices, upgrades, stats, saves, AI configs.
+Screenshots: `review/gallery-{apex-gp,vortex-fw,sovereign-s,aurelia-rs}/` (old shots in `before/`).

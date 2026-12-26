@@ -68,10 +68,11 @@ interface ImportedModelConfig {
 
 const MODELS: readonly ImportedModelConfig[] = [
   {
-    // S-tier open-wheel flagship (apex-gp). Converted from the supplied
-    // "Formula 2 Car High Poly" OBJ (see public/models/formula/CREDITS.txt).
+    // S-tier open-wheel flagship (apex-gp). Low-poly family restyle of the
+    // supplied "Formula 2 Car High Poly" OBJ, built by scripts/buildOpenWheelModels.ts
+    // (see public/models/formula/CREDITS.txt).
     id: 'sow',
-    url: '/models/formula/s-open-wheel.glb',
+    url: '/models/formula/apex-gp.glb',
     wheelNodes: ['wheel_0', 'wheel_1', 'wheel_2', 'wheel_3'],
     paintMaterials: ['Body'],
     rimMaterials: ['Rims'],
@@ -112,8 +113,10 @@ const MODELS: readonly ImportedModelConfig[] = [
     },
   },
   {
+    // C-tier open-wheel (vortex-fw). Low-poly family restyle of f3.glb, built
+    // by scripts/buildOpenWheelModels.ts (see public/models/formula/CREDITS.txt).
     id: 'f3',
-    url: '/models/formula/f3.glb',
+    url: '/models/formula/vortex-fw.glb',
     wheelNodes: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'],
     paintMaterials: ['Paint_Red'],
     rimMaterials: ['Rim_Black'],

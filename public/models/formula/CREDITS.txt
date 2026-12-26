@@ -1,7 +1,7 @@
 APEX RUSH open-wheel models
 ===========================
 
-s-open-wheel.glb  (APEX GP, S-tier open wheel)
+s-open-wheel.glb  (source file, kept; the game loads apex-gp.glb)
   Source : "Formula 2 Car High Poly.obj" + .mtl, supplied "formula 2 car.zip"
            (archive also held .blend, .blend1, .fbx and .stl copies of the same
            model; those were not used).
@@ -15,6 +15,16 @@ s-open-wheel.glb  (APEX GP, S-tier open wheel)
            mapped to PBR materials (Body follows garage paint, Rims follow wheel
            style, Brakelamp/Brakelamp_Glass drive the brake light).
 
+apex-gp.glb  (APEX GP, S-tier open wheel)
+  Derived from s-open-wheel.glb by scripts/buildOpenWheelModels.ts. Same geometry,
+  nodes, wheels and triangle count (every vertex keeps its position; the source
+  vertex normals were replaced by per-face flat normals for the faceted low-poly
+  look). Own family-style design: garage paint shell, cream front and rear wing,
+  flat carbon parts instead of plain dark, gold calipers, and "11" number plates
+  on the nose and both rear wing endplates (original APEX RUSH artwork, drawn from
+  scripts/openwheel-livery/art.html, rendered to scripts/openwheel-livery/).
+  Licence: same as s-open-wheel.glb above.
+
 f1.glb  (removed)
   Was the previous APEX GP model (source: f1_model.glb, "formula car models.zip",
   CC0 1.0 tevy.dev). Replaced by s-open-wheel.glb and removed from the build.
@@ -25,11 +35,22 @@ f2.glb  (APEX FW) - replaced, see below
   Licence: as supplied by the project owner
   Changes: KHR_mesh_quantization decoded to plain float geometry.
 
-f3.glb  (VORTEX FW)
+f3.glb  (source file, kept; the game loads vortex-fw.glb)
   Source : f3_model.glb, supplied "formula car models.zip"
   Author : "Formula Racer" by vinish.dev (https://vinish.dev/free-3d-models/)
   Licence: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
   Changes: tangents removed (three.js recomputes them after the runtime chassis remap).
+
+vortex-fw.glb  (VORTEX FW, C-tier open wheel)
+  Derived from f3.glb by scripts/buildOpenWheelModels.ts. Same geometry, nodes,
+  wheels and triangle count (every vertex keeps its position; per-face flat
+  normals for the faceted low-poly look). Own family-style design: garage paint
+  body, cream front wing, flat carbon/seat/tyre colours instead of the supplied
+  photo textures, garage wheel style rims, gold calipers, and "27" number plates
+  on the rear wing endplates (original APEX RUSH artwork, drawn from
+  scripts/openwheel-livery/art.html, rendered to scripts/openwheel-livery/;
+  replaces the supplied "numbers" sheet).
+  Licence: CC BY 4.0, same attribution as f3.glb above.
 
 Attribution (CC BY 4.0, f3.glb): "Formula Racer" by vinish.dev, licensed under CC BY 4.0.
 
@@ -81,9 +102,14 @@ a-tier-gt.glb        (AURELIA RS)    Source: A-tier-gt.stl, supplied "car models
                                       thin box-projected livery overlay (livery_left/right/top/
                                       front/rear) using original APEX RUSH artwork (no third-party
                                       logos, fonts or images; all brand names are fictional).
+                                      Low-poly family restyle: flat per-face normals (vertex
+                                      positions unchanged) and the family-style livery
+                                      (garage paint + cream accent, carbon, rounded-square
+                                      number plates "08" / "01").
 s-tier-gt.glb        (SOVEREIGN S)   Source: S-tier-gt.stl, supplied "car models.zip" (no colour data).
-                                      Same conversion and livery overlay as a-tier-gt.glb, with its
-                                      own original artwork. Nose now faces +Z (was -Z / backwards).
+                                      Same conversion, flat normals and livery overlay as
+                                      a-tier-gt.glb, with its own original artwork. Nose now
+                                      faces +Z (was -Z / backwards).
                                       Livery artwork sources: scripts/gt-livery/.
 
 f2.glb was replaced by the new f2.glb from "car models.zip" (Poly Molly "Formula Car",
