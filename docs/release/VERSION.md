@@ -7,8 +7,9 @@
 | Release date | 26 December 2026 |
 | Previous version mark | V1.0 (menu text), package version `0.0.0` |
 | Save format | `apex-rush.save.v1` (unchanged) |
-| Git base | `main` at commit `2c9149d` |
+| Git base | `main` at commit `8752659` (RC1 commit on top of `2c9149d`), pushed 26 December 2026 |
 | RC changes | `package.json`, `package-lock.json`, `src/main.ts`, `src/game/menu/MainMenu.ts`, `src/game/career/CareerScreen.ts`, `src/career.css`, `docs/release/*`, `docs/PUBLIC-ALPHA-RC1-REPORT.md` |
+| Deployed | Preview and production (`https://apex-rush.freebuff.site`), 26 December 2026, 22:15 UTC |
 
 ## Where the version appears
 

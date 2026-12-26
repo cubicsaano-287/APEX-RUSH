@@ -2,8 +2,8 @@
 
 Date: 26 December 2026
 Release prepared: **APEX RUSH v1.0.0-alpha** (Public Alpha Release Candidate 1)
-Base: commit `2c9149d` on `main`, plus the RC changes below (committed, pushed and
-deployed on 26 December 2026).
+Base: commit `8752659` on `main` (the RC1 commit on top of `2c9149d`), pushed and
+deployed to `https://apex-rush.freebuff.site` on 26 December 2026.
 Build tested: production static build (`vite preview`, `http://127.0.0.1:4173`)
 and the hosted Worker build where noted.
 
@@ -59,7 +59,7 @@ New in this RC pass (all on the production build and the RC working tree):
 | `rcMobile.ts` (Chromium mobile emulation) | 390×844 menu screens, Career bottom bar, race touch controls, rotate to 844×390 while racing, GAS touch, PAUSE touch in landscape, 360×640 and 320×568 | 18/18 |
 | `garage.ts` | Garage with the end-of-run save: list, filters, preview, select, persistence | 9/9 |
 | `rcShots.ts` | Screenshots of desktop menu, mobile menu, desktop Career (viewed) | captured |
-| `rcCareer.ts` | Career ENTER RACE on desktop and touch: first load, scroll and bottom at 1280×720, 1366×768, 1440×900, 1280×800, 1024×600, 800×600; real mouse click on ENTER; 844×390 landscape touch; 390×844, 360×640, 320×568; screenshots viewed | 18/18 |
+| `rcCareer.ts` | Career ENTER RACE on desktop and touch: first load, scroll and bottom at 1280×720, 1366×768, 1440×900, 1280×800, 1024×600, 800×600; real mouse click on ENTER; 844×390 landscape touch; 390×844, 360×640, 320×568; screenshots viewed | 18/18 on the local production build and 18/18 again on the live site after the deploy |
 | Static asset audit | `dist/index.html` links, GLB model paths, public files in `dist/`, dev-only strings, source maps | pass |
 | Live host read-only probes | `/api/health`, `/api/leaderboard`, ETag/304, SPA deep link, cache headers | pass |
 
@@ -252,12 +252,23 @@ and real mobile frame rate remain unverified.
 - Routing and refresh: `/?career=1` and an unknown deep path return 200 (SPA
   fallback) on preview; on the live site a deep path returns 200 `text/html`.
   In-game save survives reload.
-- Live host (read-only probes, current deployed build `2c9149d`, not this RC):
-  `/api/health` 200 (`db: true`, `storage: true`), `/api/leaderboard?circuit=coastal`
-  200, deep path 200, ETag → 304. This RC build is **not** deployed: the live
-  site still serves `assets/index-Dce69E8a.js` (previous build). The RC
-  artifact differs (entry `index-qTvAP87h.js`, version label, audio bench
-  removed).
+- Deploy of this RC (commit `8752659`): first to preview (deploy succeeded),
+  checked, then to production (deploy succeeded, 22:15:34 UTC). `sites inspect`
+  shows production `published: true` with the new deploy time.
+- Live host after the deploy:
+  - `https://apex-rush.freebuff.site/` returns 200 and references the RC
+    build: `assets/index-m7N-qUUT.js` and `assets/index-NzCt4TNz.css`.
+  - The served CSS contains `cr-enter-dock`; the served entry JS contains
+    `V1.0.0-ALPHA` twice.
+  - `/api/health` 200 (`db: true`, `storage: true`), `/api/leaderboard?circuit=coastal`
+    200, an unknown deep path returns 200 `text/html` (SPA fallback).
+  - `assets/index-m7N-qUUT.js` is served as `text/javascript` with ETag
+    `"54e055d1db57c09b62bb4e6c98fee354"` and `public, max-age=0, must-revalidate`.
+  - Headless Chrome against the live site (`rcCareer.ts`, BASE set to the live
+    URL): 18/18. At 1280×720 the pinned ENTER RACE is in view at first load, and
+    a real mouse click on it started the Career race from the deployed build.
+    The 1024×600 and 800×600 bottom bar, the 844×390 landscape bar and the
+    390×844 / 360×640 / 320×568 mobile bar checks also passed on the live site.
 
 ## 10. Remaining known issues
 

@@ -96,7 +96,8 @@ same code; **FAIL** = check failed; **UNVERIFIED** = no test was possible.
 | Release checklist | DONE | this file |
 | RC1 report | DONE | `docs/PUBLIC-ALPHA-RC1-REPORT.md` |
 | Existing documentation preserved | PASS | No existing doc changed or removed |
-| Commit / push / deploy | DONE | Approved by the user; RC1 committed and pushed to `main`, then deployed to preview and production |
+| Commit / push / deploy | DONE | Approved by the user. RC1 commit `8752659` pushed to `main`; deployed to preview, then to production at 22:15:34 UTC on 26 December 2026 |
+| Live site after deploy | PASS | `https://apex-rush.freebuff.site` serves `index-m7N-qUUT.js` + `index-NzCt4TNz.css` (RC build), `published: true`; `/api/health` 200, leaderboard 200, deep path 200; `rcCareer.ts` on the live site 18/18 incl. a real click on the pinned ENTER RACE |
 | GitHub release | NOT CREATED | Not requested |
 
 ## 7. Open items before or during public alpha
