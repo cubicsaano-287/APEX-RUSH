@@ -20,18 +20,19 @@ import type { WheelStyleId } from '../vehicles/types'
  *   small canvas texture per paint colour / wheel style.
  */
 
-export type ImportedModelId = 'f2' | 'f3' | 'bgt' | 'send' | 'agt' | 'sgt' | 'sow' | 'k07' | 'tr'
+export type ImportedModelId = 'f2' | 'f3' | 'send' | 'agt' | 'sgt' | 'sow' | 'k07' | 'tr' | 'tgt' | 'kge'
 
 /** Garage vehicle id -> imported model. */
 export const VEHICLE_IMPORTED_MODEL: Readonly<Record<string, ImportedModelId>> = {
   'apex-gp': 'sow',
   'apex-fw': 'f2',
   'vortex-fw': 'f3',
-  'talon-gt': 'bgt',
+  'talon-gt': 'tgt',
   'sovereign-24': 'send',
   'aurelia-rs': 'agt',
   'sovereign-s': 'sgt',
   'kestrel-07': 'k07',
+  'kestrel-enduro': 'kge',
   'talon-r': 'tr',
 }
 
@@ -123,9 +124,11 @@ const MODELS: readonly ImportedModelConfig[] = [
     overhangScale: 0.72,
   },
   {
-    // B-tier GT (talon-gt)
-    id: 'bgt',
-    url: '/models/cars/b-tier-gt.glb',
+    // B-tier GT (talon-gt). Derived from the supplied B-tier-gt.glb with its
+    // own Talon palette, glossier paint and "44" door roundels
+    // (see scripts/buildDerivedModels.ts).
+    id: 'tgt',
+    url: '/models/cars/talon-gt.glb',
     wheelNodes: ['wheel_0', 'wheel_1', 'wheel_2', 'wheel_3'],
     paintMaterials: ['pm_palette'],
     rimMaterials: ['pm_palette'],
@@ -193,6 +196,35 @@ const MODELS: readonly ImportedModelConfig[] = [
       rimRanges: [
         [16, 31],
         [48, 63],
+      ],
+    },
+  },
+  {
+    // D-tier endurance (kestrel-enduro). Derived from the supplied
+    // S-tier-endurance.glb with its own Kestrel palette, glossier paint and
+    // "12" wing endplates (see scripts/buildDerivedModels.ts).
+    id: 'kge',
+    url: '/models/cars/kestrel-enduro.glb',
+    wheelNodes: ['wheel_0', 'wheel_1', 'wheel_2', 'wheel_3'],
+    paintMaterials: ['pm_palette'],
+    rimMaterials: ['pm_palette'],
+    tailMaterials: [],
+    aiSkipMaterials: [],
+    aiSkipNodes: [],
+    palette: {
+      material: 'pm_palette',
+      paintRanges: [
+        [80, 95],
+        [96, 111],
+        [128, 143],
+        [144, 159],
+        [192, 207],
+        [208, 223],
+        [224, 239],
+      ],
+      rimRanges: [
+        [16, 31],
+        [32, 47],
       ],
     },
   },

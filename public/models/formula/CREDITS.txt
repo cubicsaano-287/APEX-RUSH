@@ -36,8 +36,6 @@ Attribution (CC BY 4.0, f3.glb): "Formula Racer" by vinish.dev, licensed under C
 Other imported car models (public/models/cars/)
 ===============================================
 
-b-tier-gt.glb        (TALON GT)      Source: B-tier-gt.glb, supplied "car models.zip".
-                                      Generator "Poly Molly export.js 0.5.0"; no licence metadata.
 s-tier-endurance.glb (SOVEREIGN 24)  Source: S-tier-endurance.glb, supplied "car models.zip".
                                       Generator "Poly Molly export.js 0.5.0"; no licence metadata.
 kestrel-07.glb       (KESTREL 07)    Derived from the supplied B-tier-gt.glb ("car models.zip") by
@@ -45,6 +43,18 @@ kestrel-07.glb       (KESTREL 07)    Derived from the supplied B-tier-gt.glb ("c
                                       own palette (Kestrel green/cream/bronze, glossier paint) and
                                       "07" door number plates (original APEX RUSH artwork, drawn
                                       by the script). No licence metadata in the source file.
+kestrel-enduro.glb   (KESTREL ENDURO) Derived from the supplied S-tier-endurance.glb ("car models.zip")
+                                      by scripts/buildDerivedModels.ts. Same geometry, nodes and
+                                      UVs; own palette (Kestrel midnight/cream/bronze, glossier
+                                      paint) and "12" wing endplate numbers (original APEX RUSH
+                                      artwork, drawn by the script). No licence metadata in the
+                                      source file.
+talon-gt.glb         (TALON GT)      Derived from the supplied B-tier-gt.glb ("car models.zip") by
+                                      scripts/buildDerivedModels.ts. Same geometry, nodes and UVs;
+                                      own palette (orange body, silver-white stripes, carbon aero,
+                                      gold accents, glossier paint) and "44" door number plates
+                                      (original APEX RUSH artwork, drawn by the script). No
+                                      licence metadata in the source file.
 talon-r.glb          (TALON R)       Derived from the supplied S-tier-endurance.glb ("car models.zip")
                                       by scripts/buildDerivedModels.ts. Same geometry, nodes and
                                       UVs; own palette (crimson body, carbon wing, cream endplates,

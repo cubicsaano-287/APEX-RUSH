@@ -261,3 +261,73 @@ night chase, rain chase, Time Trial selection).
   Talon R and Sovereign 24 share the same supplied shape in the same way.
 - The supplied GLB files have no author or licence metadata; confirm before commercial use.
 - Nothing is committed or pushed.
+
+---
+
+# Addendum 2 (25 December 2026): Kestrel Enduro and Talon GT now use derived supplied models
+
+Approved by the project owner: use `car models.zip` already in the workspace.
+
+| Vehicle | Tier / class | Source archive member | Output |
+|---|---|---|---|
+| KESTREL ENDURO (`kestrel-enduro`) | D — Endurance | `car models/S-tier-endurance.glb` | `public/models/cars/kestrel-enduro.glb` |
+| TALON GT (`talon-gt`) | B — GT | `car models/B-tier-gt.glb` | `public/models/cars/talon-gt.glb` |
+
+`scripts/buildDerivedModels.ts` now builds four derived GLBs: `kestrel-07.glb`,
+`kestrel-enduro.glb`, `talon-gt.glb`, `talon-r.glb`. Geometry, nodes and UVs are
+the supplied ones.
+
+- **Kestrel Enduro**: Kestrel palette (garage paint body, default midnight blue;
+  carbon wing and floor; cream wing endplates and front lip; bronze lip, mirrors and
+  pylons; dark canopy; dark red tail bar), glossier paint and rims, "12" (green digits
+  on cream) on both wing endplate outer faces.
+- **Talon GT**: Talon palette (garage paint body, default orange; silver-white stripes;
+  carbon aero; gold accents; dark glass), glossier paint, metallic rims, "44" (black
+  digits on white) on both door number plates.
+
+## Integration (`src/game/vehicle/ImportedCar.ts`)
+
+- Model ids: `kge` -> `/models/cars/kestrel-enduro.glb` (palette ranges: paint 80-111,
+  128-159, 192-239; rim 16-47) and `tgt` -> `/models/cars/talon-gt.glb` (paint 80-95,
+  128-159, 208-223; rim 16-31, 48-63).
+- `'kestrel-enduro': 'kge'`, `'talon-gt': 'tgt'` in `VEHICLE_IMPORTED_MODEL`.
+- The old `bgt` entry and `public/models/cars/b-tier-gt.glb` are removed: no vehicle
+  uses them now.
+- Sovereign 24 still uses the supplied `s-tier-endurance.glb` untouched.
+- No change to physics, vehicle IDs, prices, upgrades, stats, saves.
+
+## Checks
+
+| Check | Result |
+|---|---|
+| `npm run typecheck` | pass |
+| `bun src/dev/selfcheck.ts` | pass (656 checks) |
+| `npm run build` | pass; `dist/models/cars/` has `kestrel-enduro.glb` (362 KB) and `talon-gt.glb` (363 KB) |
+| Garage (both cars, 5 angles), customise, Time Trial selection, race, night, rain | see the screenshot note below |
+| "12" on the Kestrel Enduro wing endplates | reads right on the left AND right endplate (see fix note) |
+| "44" on the Talon GT door plates | same remap as Kestrel 07 ("07" reads right on both sides) |
+
+## Fix found while checking the endplates
+
+The remap code read the vertex X position with the wrong index, so the
+left/right filter did nothing: every endplate remap changed the UVs of BOTH
+endplates, and the last remap (right side, mirrored U) won. Result: the right
+endplate read right, the left endplate read mirrored. This also affected
+`talon-r.glb` from the first addendum. Now fixed (X is read per vertex, and the
+remap also checks the vertex |x| so each plate face is handled alone: outer
+faces at |x| = 0.985, inner faces at |x| = 0.973 with their own UV window).
+Inner faces are remapped too, with the opposite U flip, so the plate shows the
+number from both sides. A second script bug (each remap wrote a full UV copy of
+the mesh, so the last remap of a mesh replaced the earlier ones) was fixed at
+the same time. All four derived GLBs were rebuilt.
+
+## Screenshots
+
+`review/gallery-kestrel-enduro/` and `review/gallery-talon-gt/`: `before/` (old generated
+body for Kestrel Enduro; the raw `b-tier-gt.glb` look for Talon GT) and the new gallery
+(`01-front34` ... `14-tt-select`).
+
+After the fix, both wing endplates read "12" (Kestrel Enduro) and "62" (Talon R)
+correctly from outside and from the inside face, and the "44" door plates of
+Talon GT were checked separately. The Talon R gallery was re-shot with the fixed
+file (`review/gallery-talon-r/`, old build in `before/`).

@@ -1,13 +1,15 @@
 /**
- * Build the Kestrel 07 and Talon R car models from the supplied
- * "car models.zip" GLBs (Poly Molly palette-texture models).
+ * Build the Kestrel 07, Kestrel Enduro, Talon GT and Talon R car models
+ * from the supplied "car models.zip" GLBs (Poly Molly palette-texture models).
  *
- *   Kestrel 07 (D-tier starter GT) <- B-tier-gt.glb
- *   Talon R    (B-tier endurance)  <- S-tier-endurance.glb
+ *   Kestrel 07     (D-tier starter GT)   <- B-tier-gt.glb
+ *   Kestrel Enduro (D-tier endurance)    <- S-tier-endurance.glb
+ *   Talon GT       (B-tier GT)           <- B-tier-gt.glb
+ *   Talon R        (B-tier endurance)    <- S-tier-endurance.glb
  *
- * The supplied GLBs stay untouched (they still serve Talon GT and
- * Sovereign 24). Each output keeps the supplied geometry, node names and
- * UV layout, and changes only the two palette images:
+ * The supplied GLBs stay untouched (Sovereign 24 still uses
+ * S-tier-endurance.glb). Each output keeps the supplied geometry, node
+ * names and UV layout, and changes only the two palette images:
  *   - a new colour strip (per-vehicle colour scheme),
  *   - a new ORM strip (glossier paint, satin rims, smooth glass),
  *   - 8x larger textures (4096x128) so racing numbers stay sharp,
@@ -294,6 +296,12 @@ interface Remap {
   filter: 'all' | 'xPos' | 'xNeg'
   /** Mirror U (the left-hand panels are read from the other side). */
   flipU?: boolean
+  /** Mirror V (the wing-endplate UV window has V the other way round). */
+  flipV?: boolean
+  /** Optional |x| range (world units) to split the two faces of a thin plate
+   *  (outer face |x| larger, inner face |x| smaller) that share one UV window. */
+  absXMin?: number
+  absXMax?: number
 }
 
 // ------------------------------------------------------------------ schemes
@@ -452,8 +460,162 @@ const TALON_R: VehicleScheme = {
   decals: [{ swatch: 400, bg: '#f2ead6', fg: '#8a1a20', text: '62' }],
   // Rear wing endplate outer faces (inside cream swatch 240).
   remaps: [
-    { mesh: 'aero', window: [249.184, 249.696, 6.176, 6.304], toSwatch: 400, filter: 'xPos' },
-    { mesh: 'aero', window: [249.184, 249.696, 6.176, 6.304], toSwatch: 400, filter: 'xNeg', flipU: true },
+    { mesh: 'aero', window: [249.184, 249.696, 6.176, 6.304], toSwatch: 400, filter: 'xPos', flipV: true, absXMin: 0.98 },
+    { mesh: 'aero', window: [249.184, 249.696, 6.176, 6.304], toSwatch: 400, filter: 'xNeg', flipU: true, flipV: true, absXMin: 0.98 },
+  ],
+}
+
+const TALON_GT: VehicleScheme = {
+  out: 'public/models/cars/talon-gt.glb',
+  srcName: 'car models/B-tier-gt.glb',
+  // Talon Racing: garage-paint body (default orange), silver-white stripes,
+  // carbon aero, gold accents, black door digits on white plates.
+  palette: {
+    0: '#1a1a1b', // tyre rubber
+    16: '#b9bcc0', // rim ring (garage wheel style range)
+    32: '#34373c', // wheel spoke well
+    48: '#c9a24a', // wheel hub (garage wheel style range)
+    64: '#131416', // carbon floor, sills, vents
+    80: '#e2702a', // paint (main body)
+    96: '#26282c', // dark trim
+    112: '#1c1e22', // dark trim
+    128: '#e2702a', // paint (right side)
+    144: '#e2702a', // paint (left rear)
+    160: '#15171a', // carbon aero (splitter, wing, sills)
+    176: '#23252a', // tinted cabin glass
+    192: '#30333a', // slate cabin trim
+    208: '#e2702a', // paint (doors, bonnet, rear)
+    224: '#eceef0', // silver-white stripe
+    240: '#eceef0', // roundel / lamp strip white
+    256: '#8f9ba3', // side glass (semi-transparent material)
+    272: '#c9ccd0', // stripe inner
+    288: '#1f2226', // wing struts
+    304: '#d9a425', // gold accents (mirrors, wing trim)
+    320: '#b9c0c4', // headlight lens
+    336: '#8c1712', // tail lamp red
+    352: '#4a525a', // steel details
+    368: '#6c6965', // warm grey details (exhaust)
+    384: '#1c1e22', // unused strip tail
+    400: '#eceef0', // decal block (roundel "44")
+    416: '#1c1e22',
+    448: '#1c1e22',
+    480: '#1c1e22',
+  },
+  orm: {
+    0: [0xe6, 0x00], // tyres: matte rubber
+    16: [0x42, 0xb0], // rims: bright metal (garage wheel style range)
+    32: [0x55, 0x55],
+    48: [0x42, 0xb0],
+    64: [0x70, 0x05], // carbon
+    80: [0x4d, 0x85], // gloss metallic paint
+    96: [0x60, 0x00],
+    112: [0x60, 0x00],
+    128: [0x4d, 0x85],
+    144: [0x4d, 0x85],
+    160: [0x55, 0x05], // satin carbon aero
+    176: [0x20, 0x60], // dark glossy glass
+    192: [0x55, 0x15],
+    208: [0x4d, 0x85],
+    224: [0x50, 0x45], // silver-white stripe
+    240: [0x50, 0x45],
+    256: [0x16, 0x70], // side glass: smooth, reflective
+    272: [0x54, 0x38],
+    288: [0x60, 0x00],
+    304: [0x38, 0xd0], // gold accents
+    320: [0x1c, 0x40], // headlight lens
+    336: [0x38, 0x00], // tail lamp
+    352: [0x45, 0x70],
+    368: [0x45, 0xa0],
+    384: [0x60, 0x00],
+    400: [0x50, 0x45],
+    416: [0x60, 0x00],
+    448: [0x60, 0x00],
+    480: [0x60, 0x00],
+  },
+  decals: [{ swatch: 400, bg: '#eceef0', fg: '#17181b', text: '44' }],
+  // Door number plates (the square face inside the white swatch 240).
+  remaps: [
+    { mesh: 'door_l', window: [247.2, 249.76, 7.52, 10.08], toSwatch: 400, filter: 'xPos', flipU: true },
+    { mesh: 'door_r', window: [247.2, 249.76, 7.52, 10.08], toSwatch: 400, filter: 'xNeg' },
+  ],
+}
+
+const KESTREL_ENDURO: VehicleScheme = {
+  out: 'public/models/cars/kestrel-enduro.glb',
+  srcName: 'car models/S-tier-endurance.glb',
+  // Kestrel Endurance: garage-paint body (default midnight), carbon wing and
+  // floor, cream wing endplates, bronze lip / mirrors / pylons, green digits.
+  palette: {
+    0: '#1a1a1b', // tyre rubber
+    16: '#2a2c2f', // rim outer (garage wheel style range)
+    32: '#b3b7bb', // rim face (garage wheel style range)
+    48: '#15171a', // carbon floor and sill
+    64: '#1b1e22', // carbon splitter, lamp housings
+    80: '#162234', // paint
+    96: '#162234', // paint
+    112: '#1e2126', // dark trim
+    128: '#162234', // paint
+    144: '#162234', // paint
+    160: '#17191d', // carbon rear wing
+    176: '#c69b3f', // bronze accents (front lip, mirrors, fin trim)
+    192: '#162234', // paint
+    208: '#162234', // paint
+    224: '#162234', // paint
+    240: '#f2ead6', // cream wing endplates
+    256: '#efe6cf', // cream front lip
+    272: '#1b1e22', // dark canopy roof
+    288: '#2b3a46', // windscreen glass
+    304: '#4f6272', // glass highlight
+    320: '#c69b3f', // bronze sill plates and wing pylons
+    336: '#26292c', // headlight housing
+    352: '#9c1712', // tail light bar
+    368: '#666a6e', // exhaust / diffuser details
+    384: '#1f2226', // engine-cover fittings
+    400: '#f2ead6', // decal block (endplate "12")
+    416: '#1f2226',
+    448: '#1f2226',
+    480: '#1f2226',
+  },
+  orm: {
+    0: [0xe6, 0x00], // tyres
+    16: [0x42, 0xb0], // rims (garage wheel style range)
+    32: [0x42, 0xb0],
+    48: [0x66, 0x05],
+    64: [0x55, 0x08],
+    80: [0x4d, 0x85], // gloss metallic paint
+    96: [0x4d, 0x85],
+    112: [0x60, 0x00],
+    128: [0x4d, 0x85],
+    144: [0x4d, 0x85],
+    160: [0x52, 0x08], // satin carbon wing
+    176: [0x40, 0xc0], // bronze accents
+    192: [0x4d, 0x85],
+    208: [0x4d, 0x85],
+    224: [0x4d, 0x85],
+    240: [0x55, 0x40], // cream endplates
+    256: [0x55, 0x40],
+    272: [0x30, 0x20], // dark canopy roof
+    288: [0x12, 0x70], // glossy reflective glass
+    304: [0x14, 0x60],
+    320: [0x40, 0xc0],
+    336: [0x1a, 0x30],
+    352: [0x38, 0x00], // tail light bar
+    368: [0x45, 0xa0],
+    384: [0x55, 0x08],
+    400: [0x55, 0x40], // endplate decal
+    416: [0x55, 0x08],
+    448: [0x55, 0x08],
+    480: [0x55, 0x08],
+  },
+  decals: [{ swatch: 400, bg: '#f2ead6', fg: '#156b51', text: '12' }],
+  // Rear wing endplate faces (inside cream swatch 240): outer faces (|x| 0.985)
+  // and inner faces (|x| 0.973, own UV window). The inner face of one plate is
+  // seen from the other side of the car, so it needs the opposite U flip.
+  remaps: [
+    { mesh: 'aero', window: [249.184, 249.696, 6.176, 6.304], toSwatch: 400, filter: 'xPos', flipV: true, absXMin: 0.98 },
+    { mesh: 'aero', window: [249.184, 249.696, 6.176, 6.304], toSwatch: 400, filter: 'xNeg', flipU: true, flipV: true, absXMin: 0.98 },
+    { mesh: 'aero', window: [250.08, 251.136, 6.176, 6.304], toSwatch: 400, filter: 'xPos', flipV: true, absXMax: 0.98 },
+    { mesh: 'aero', window: [250.08, 251.136, 6.176, 6.304], toSwatch: 400, filter: 'xNeg', flipU: true, flipV: true, absXMax: 0.98 },
   ],
 }
 
@@ -536,6 +698,7 @@ function buildVehicle(srcBuf: Buffer, scheme: VehicleScheme): Buffer {
 
   // --- remap the roundel / endplate UVs onto the decal swatches (read from the
   //     original buffer, before view offsets are rebuilt below)
+  const uvWork = new Map<number, Float32Array>()
   const uvPatches: { accIndex: number; data: Buffer }[] = []
   for (const remap of scheme.remaps) {
     const meshIndex = gltf.meshes!.findIndex((m) => m.name === remap.mesh)
@@ -550,10 +713,16 @@ function buildVehicle(srcBuf: Buffer, scheme: VehicleScheme): Buffer {
       const srcOff = srcView.byteOffset ?? 0
       const stride = srcView.byteStride ?? 8
       const accOff = acc.byteOffset ?? 0
-      const uv = new Float32Array(acc.count * 2)
-      for (let i = 0; i < acc.count; i++) {
-        uv[i * 2] = g.bin.readFloatLE(srcOff + accOff + i * stride)
-        uv[i * 2 + 1] = g.bin.readFloatLE(srcOff + accOff + i * stride + 4)
+      // One working UV array per accessor, so several remaps on the same mesh
+      // add up instead of the last one replacing the others.
+      let uv = uvWork.get(accIndex)
+      if (!uv) {
+        uv = new Float32Array(acc.count * 2)
+        for (let i = 0; i < acc.count; i++) {
+          uv[i * 2] = g.bin.readFloatLE(srcOff + accOff + i * stride)
+          uv[i * 2 + 1] = g.bin.readFloatLE(srcOff + accOff + i * stride + 4)
+        }
+        uvWork.set(accIndex, uv)
       }
       const posAcc = gltf.accessors![prim.attributes.POSITION]
       const posView = gltf.bufferViews![posAcc.bufferView!]
@@ -570,9 +739,12 @@ function buildVehicle(srcBuf: Buffer, scheme: VehicleScheme): Buffer {
         const tx = uv[i * 2] * SRC_SWATCHES
         const ty = (1 - uv[i * 2 + 1]) * SRC_ROWS
         if (tx < x0 - eps || tx > x1 + eps || ty < y0 - eps || ty > y1 + eps) continue
-        const px = pos.data[i * 3]
+        const px = pos.data[i]
         if (remap.filter === 'xPos' && px <= 0) continue
         if (remap.filter === 'xNeg' && px >= 0) continue
+        const ax = Math.abs(px)
+        if (remap.absXMin !== undefined && ax < remap.absXMin) continue
+        if (remap.absXMax !== undefined && ax > remap.absXMax) continue
         sel.push(i)
       }
       if (sel.length === 0) continue
@@ -583,11 +755,15 @@ function buildVehicle(srcBuf: Buffer, scheme: VehicleScheme): Buffer {
         const ty = (1 - uv[i * 2 + 1]) * SRC_ROWS
         let nx = (tx - x0) / (x1 - x0)
         if (remap.flipU) nx = 1 - nx
-        const ny = (ty - y0) / (y1 - y0)
+        let ny = (ty - y0) / (y1 - y0)
+        if (remap.flipV) ny = 1 - ny
         uv[i * 2] = (remap.toSwatch + nx * 16) / SRC_SWATCHES
         uv[i * 2 + 1] = 1 - ny
       }
-      uvPatches.push({ accIndex, data: Buffer.from(uv.buffer.slice(uv.byteOffset, uv.byteOffset + uv.byteLength)) })
+      const patchData = Buffer.from(uv.buffer.slice(uv.byteOffset, uv.byteOffset + uv.byteLength))
+      const existing = uvPatches.find((p) => p.accIndex === accIndex)
+      if (existing) existing.data = patchData
+      else uvPatches.push({ accIndex, data: patchData })
     }
     if (matched === 0) throw new Error(`no UVs in window [${remap.window.join(', ')}] of ${remap.mesh}`)
   }
@@ -648,7 +824,7 @@ const srcs: Record<string, Buffer> = {}
 if (srcBgt) srcs['car models/B-tier-gt.glb'] = readFileSync(srcBgt)
 if (srcSend) srcs['car models/S-tier-endurance.glb'] = readFileSync(srcSend)
 
-for (const scheme of [KESTREL_07, TALON_R]) {
+for (const scheme of [KESTREL_07, TALON_R, TALON_GT, KESTREL_ENDURO]) {
   console.log(`\n${scheme.out} <- ${scheme.srcName}`)
   const src = srcs[scheme.srcName] ?? member(scheme.srcName)
   const out = buildVehicle(src, scheme)
