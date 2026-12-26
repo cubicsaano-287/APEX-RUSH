@@ -1,10 +1,9 @@
 # APEX RUSH — Season 1 Online: Leaderboard Hub, Favourite Ghosts and Season Schedule
 
 Report date: 26 December 2026
-Status: **Ready on the preview site** — https://apex-rush-bmq1g2-preview.freebuff.site
-Production: the Season 1 base build is live at https://apex-rush.freebuff.site (deployed 26 December 2026, 16:36 UTC).
-This continuation build is **not yet deployed to production**; it waits for your approval.
-Not committed or pushed to GitHub by this work.
+Status: **Live on production and preview** — https://apex-rush.freebuff.site · https://apex-rush-bmq1g2-preview.freebuff.site
+Production deployed 26 December 2026, 16:55 UTC with the existing `DB` (D1) and `FILES` (R2) bindings.
+Committed and pushed to GitHub (`main`, commit `fb6dca6`).
 
 This report continues `docs/SEASON1-ONLINE-REPORT.md` (features, backend, schema,
 security and cost details of the first Season 1 build). It describes only what
@@ -110,9 +109,9 @@ Notes:
   step in `seasonHub.ts` (Chrome blocks `/api/*`).
 - `onlineSmoke.ts` was **not** run against the preview or production site, because
   preview and production share the same database and the smoke test registers
-  `SMK …` drivers. Earlier smoke runs left 2 test drivers on the live database
-  (`SMK 9OJI BRAVO`, `SMK 9OJI ALPHA`, 3 laps on Coastal / Neon). Tell me if you
-  want them removed.
+  `SMK …` drivers. Earlier smoke runs left 2 test drivers in the **preview**
+  database (`SMK 9OJI BRAVO`, `SMK 9OJI ALPHA`, 3 laps on Coastal / Neon).
+  The production database has no test drivers and no records yet (Coastal board: 0 laps).
 - A ghost race in the 3D game with a favourite rival ghost was not re-run in this
   step; ghost playback and rival gap logic did not change and remain covered by
   the earlier Season 1 tests.
@@ -137,7 +136,7 @@ server. `/api/season` returns static public data only.
 - Favourite rivals are device-local (per browser), like the rival selection and
   the ghost cache. They do not sync between devices.
 - No rename or account linking for anonymous drivers yet (same as before).
-- Production still runs the base Season 1 build. To publish this continuation:
-  run `bun run build:site`, then deploy `freebuff-sites-build/manifest.json` to
-  the production environment of site `6e30106f-cb64-46b5-89c5-c9010e427ab2`.
-  No new bindings or steps are needed.
+- Production is published with this build: the production hub, season banner,
+  Time Trial panel, `/api/health`, `/api/season` and `/api/leaderboard` were
+  checked read-only after the deploy. The production boards are empty until
+  drivers submit their first valid laps.
