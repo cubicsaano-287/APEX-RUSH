@@ -101,17 +101,19 @@ Separate real online results from simulated ones:
 | `onlineSmoke.ts` against local `wrangler dev` (real Worker code, real local D1 + R2) | HTTP, real Worker | **93 checks pass, 0 failed** (includes 7 new `/api/season` checks) |
 | Browser test `seasonHub.ts` against local `wrangler dev` (headless Chrome, real API) | real UI + real HTTP | **31 checks pass, 0 failed**: hub load, season banner, circuit picker, class filter, favourite save/race/remove, challenge, favourite survives reload/offline, hub unmount, Time Trial panel unchanged, offline fallback |
 | Browser test `seasonHubLive.ts` on the preview URL (read-only, no records written) | **real deployed site** | **13 checks pass, 0 failed**: live `/api/season`, live boards and world records (3 ranked laps on Coastal), circuit switch, class filter, favourite star/remove on a live row, global drivers tab, Time Trial panel, no console exceptions |
+| Browser test `seasonHubLive.ts` on the production URL `https://apex-rush.freebuff.site` (read-only) | **real deployed site** | **12 checks pass, 0 failed**: hub, Season 1 banner, five-circuit picker, live `/api/season`, circuit switch, class filter, empty-board message, global drivers tab, Time Trial panel, no console exceptions |
 
 Notes:
 
 - The browser tests use the real same-origin API. The only mocked parts are the
   network-failure cases in `selfcheck.ts` (`fetch` throws) and the blocked-URL
   step in `seasonHub.ts` (Chrome blocks `/api/*`).
-- `onlineSmoke.ts` was **not** run against the preview or production site, because
-  preview and production share the same database and the smoke test registers
-  `SMK …` drivers. Earlier smoke runs left 2 test drivers in the **preview**
-  database (`SMK 9OJI BRAVO`, `SMK 9OJI ALPHA`, 3 laps on Coastal / Neon).
-  The production database has no test drivers and no records yet (Coastal board: 0 laps).
+- `onlineSmoke.ts` was **not** run against the preview or production site,
+  because the smoke test writes records and registers `SMK …` test drivers.
+  Earlier smoke runs left 2 test drivers in the **preview** database
+  (`SMK 9OJI BRAVO`, `SMK 9OJI ALPHA`, 3 laps on Coastal / Neon).
+  Preview and production have separate databases. The production database has
+  no test drivers and no records yet (Coastal board: 0 laps).
 - A ghost race in the 3D game with a favourite rival ghost was not re-run in this
   step; ghost playback and rival gap logic did not change and remain covered by
   the earlier Season 1 tests.
