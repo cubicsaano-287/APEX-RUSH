@@ -245,6 +245,8 @@ export function simulateCareer(profile: OutcomeProfile, maxReplays = 400): SimRe
               notes.push(`${cand.id}: no completed round to replay for credits`)
               continue
             }
+            const short = cand.unlock.price - save.profile.credits
+            if (short > 0) notes.push(`${cand.id}: ${short} CR short in tier ${tier}, best replay ${best.round.id}`)
             while (save.profile.credits < cand.unlock.price && replaysForCredits < maxReplays) {
               if (!store.prepareCareerRace(best.round.id, best.car.id).ok) break
               recordRound(best.champ, best.roundIndex, best.car)
@@ -287,13 +289,18 @@ export function simulateCareer(profile: OutcomeProfile, maxReplays = 400): SimRe
     for (const champ of catalog.CAREER_CHAMPIONSHIPS) {
       if (!save.career.championships[champ.id]?.completed) continue
       const rw = catalog.CAREER_REWARDS[champ.tier]
-      const pay = (rw.raceCredits + (rw.positionCredits[position - 1] ?? 0)) * catalog.REPLAY_REWARD_MULTIPLIER
-      if (pay <= bestPay) continue
-      const carId = save.career.results[champ.rounds[0].id]?.vehicleId
-      const car = carId ? defs.getVehicleDefinition(carId) : undefined
-      if (!car) continue
-      bestPay = pay
-      best = { champ, roundIndex: 0, round: champ.rounds[0], car }
+      // Every round is checked: longer rounds pay more through the distance factor.
+      for (let ri = 0; ri < champ.rounds.length; ri++) {
+        const r = champ.rounds[ri]
+        const factor = r.laps / catalog.CAREER_REWARD_REFERENCE_LAPS[champ.tier]
+        const pay = (rw.raceCredits + (rw.positionCredits[position - 1] ?? 0)) * factor * catalog.REPLAY_REWARD_MULTIPLIER
+        if (pay <= bestPay) continue
+        const carId = save.career.results[r.id]?.vehicleId
+        const car = carId ? defs.getVehicleDefinition(carId) : undefined
+        if (!car) continue
+        bestPay = pay
+        best = { champ, roundIndex: ri, round: r, car }
+      }
     }
     return best
   }

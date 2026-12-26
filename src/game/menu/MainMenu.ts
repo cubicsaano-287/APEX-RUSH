@@ -40,6 +40,9 @@ import {
 } from '../vehicles/definitions'
 import type { WheelStyleId } from '../vehicles/types'
 import { CareerScreen } from '../career/CareerScreen'
+import { raceTypeLabel } from '../career/catalog'
+import { OnlinePanel } from '../timetrial/TimeTrialOnline'
+import { getCachedWorldRecords } from '../timetrial/online'
 import { TimeTrialScreen, type TimeTrialFocus } from '../timetrial/TimeTrialScreen'
 import type { GameLaunch } from '../career/types'
 
@@ -197,6 +200,8 @@ export class MainMenu {
   private lastAudioTick = 0
   private toastTimer = 0
   private loadingBackHandler: (() => void) | null = null
+  /** Online leaderboard hub on the LEADERBOARDS screen (shared Season 1 panel). */
+  private readonly onlineBoard = new OnlinePanel()
 
   constructor(container: HTMLElement, audio: AudioManager, callbacks: MainMenuCallbacks) {
     this.audio = audio
@@ -325,7 +330,7 @@ export class MainMenu {
       { id: 'garage', label: 'GARAGE', sub: 'Browse, buy and customise vehicles' },
       { id: 'profile', label: 'PROFILE', sub: 'Driver identity, level and credits' },
       { id: 'statistics', label: 'STATISTICS', sub: 'Lap records and driving totals' },
-      { id: 'leaderboards', label: 'LEADERBOARDS', sub: 'Personal bests by venue' },
+      { id: 'leaderboards', label: 'LEADERBOARDS', sub: 'World rankings, records and rival ghosts' },
       { id: 'settings', label: 'SETTINGS', sub: 'Graphics, audio, controls, camera, driving' },
     ]
     const navHtml = navItems
@@ -613,21 +618,20 @@ export class MainMenu {
             <button type="button" class="mm-back" data-back>← BACK</button>
             <div class="mm-screen-head mm-screen-head-plain">
               <div>
-                <p class="mm-eyebrow">TIME ATTACK</p>
+                <p class="mm-eyebrow">SEASON 1 · ONLINE TIME ATTACK</p>
                 <h2 class="mm-title">LEADERBOARDS</h2>
-                <p class="mm-sub">Your personal bests on every venue.</p>
+                <p class="mm-sub">World rankings, world records and rival ghosts. Pick a board, save a rival ghost, then race it in Time Trial.</p>
               </div>
+            </div>
+            <div class="mm-panel mm-leaderboard mm-online-board">
+              <div id="mm-online-host" data-mm-online="leaderboards"></div>
             </div>
             <div class="mm-panel mm-leaderboard">
               <div class="mm-lb-head" aria-hidden="true">
-                <span>#</span><span>VENUE</span><span>BEST LAP</span><span>STATUS</span>
+                <span>#</span><span>VENUE · WORLD RECORD</span><span>YOUR BEST</span><span>STATUS</span>
               </div>
               <ol class="mm-lb-list" id="lb-rows"></ol>
-            </div>
-            <div class="mm-panel mm-coming-soon">
-              <div class="mm-coming-top"><span class="mm-lock">COMING SOON</span><span class="mm-eyebrow">ONLINE</span></div>
-              <h3>GLOBAL LEADERBOARDS</h3>
-              <p>World rankings and friend rivals are not available in this offline build. Your personal bests above are saved on this device.</p>
+              <p class="mm-lb-foot">Your personal bests are saved on this device. World records come from the Season 1 online leaderboards. Rival ghosts chosen above are used when you start a Time Trial with that circuit.</p>
             </div>
           </div>
         </section>
@@ -1008,6 +1012,8 @@ export class MainMenu {
     }
     this.showroom.setLayout(screen === 'garage' ? 'garage' : 'menu')
     if (screen === 'garage') this.prepareGarage()
+    if (screen === 'leaderboards') this.mountOnlineBoard()
+    else this.onlineBoard.unmount()
     this.refreshAll()
     if (focus) {
       const el = this.focusTarget(screen)
@@ -1570,22 +1576,44 @@ export class MainMenu {
     this.refreshSettings()
   }
 
+  /** Mount the online leaderboard hub into the LEADERBOARDS screen (once per visit). */
+  private mountOnlineBoard(): void {
+    const host = this.root.querySelector<HTMLElement>('#mm-online-host')
+    if (!host) return
+    this.onlineBoard.mount(host, {
+      getCircuitId: () => ENVIRONMENT_LIST[0]?.id ?? 'coastal',
+      getCircuitShortName: (id) => getEnvironment(id)?.short ?? id.toUpperCase(),
+      onBoardUpdated: () => this.renderLeaderboards(),
+      onRivalChanged: () => this.renderLeaderboards(),
+      cue: (sound) => this.cue(sound as UiSound),
+      mode: 'standalone',
+      circuits: ENVIRONMENT_LIST.map((env) => ({ id: env.id, name: env.name, short: env.short })),
+    })
+  }
+
   private renderLeaderboards(): void {
     const save = getSave()
-    const list = this.q<HTMLOListElement>('#lb-rows')
+    const list = this.root.querySelector<HTMLOListElement>('#lb-rows')
+    if (!list) return
+    const worldRecords = getCachedWorldRecords()
     const times = ENVIRONMENT_LIST.map((env) => save.bestLaps[env.id]).filter(
       (t): t is number => t !== undefined,
     )
     const best = times.length > 0 ? Math.min(...times) : null
+    const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
     list.innerHTML = ENVIRONMENT_LIST.map((env, i) => {
       const t = save.bestLaps[env.id]
       const isTop = t !== undefined && t === best
+      const wr = worldRecords[env.id]
+      const wrLine = wr
+        ? `WORLD RECORD ${formatLap(wr.lapMs)} · ${esc(wr.playerName)} · ${esc(wr.vehicleName)}`
+        : 'NO ONLINE WORLD RECORD YET'
       return `
-        <li class="mm-lb-row${isTop ? ' is-top' : ''}" style="--env-accent:${env.accentCss}">
+        <li class="mm-lb-row${isTop ? ' is-top' : ''}" style="--env-accent:${env.accentCss}" data-venue="${esc(env.id)}">
           <span class="mm-lb-rank">${String(i + 1).padStart(2, '0')}</span>
           <span class="mm-lb-env">
-            <strong>${env.name}</strong>
-            <em>${env.tagline}</em>
+            <strong>${esc(env.name)}</strong>
+            <em class="mm-lb-wr${wr ? '' : ' is-empty'}">${wrLine}</em>
           </span>
           <span class="mm-lb-time${t === undefined ? ' is-empty' : ''}">${t === undefined ? 'NO TIME' : formatLap(t)}</span>
           <span class="mm-lb-status">${t === undefined ? '—' : 'PERSONAL BEST'}</span>
@@ -1682,7 +1710,7 @@ export class MainMenu {
       sub.textContent = tt
         ? `TIME TRIAL · ${env.name} · ${tt.totalLaps > 0 ? `${tt.totalLaps} LAPS` : 'PRACTICE'}`
         : race
-          ? `${race.championshipShort} · ${race.totalLaps} LAPS · ${race.eventTitle.toUpperCase()}`
+          ? `${race.championshipShort} · ${raceTypeLabel(race.raceType)} · ${race.totalLaps} LAPS · ${race.eventTitle.toUpperCase()}`
           : `ENDLESS DRIVE · ${env.name}`
       await wait(420)
 

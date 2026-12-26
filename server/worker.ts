@@ -6,6 +6,7 @@ import {
   ONLINE_CIRCUITS,
 } from '../src/online/catalog'
 import { randomHex, randomId, sha256Hex } from '../src/online/crypto'
+import { getSeasonStatus } from '../src/online/season'
 import type {
   GlobalLeaderboardResponse,
   GlobalStandingEntry,
@@ -689,6 +690,8 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (path === '/api/players/rename' && request.method === 'POST') return handleRename(request, env)
   if (path === '/api/leaderboard' && request.method === 'GET') return handleLeaderboard(env, url)
   if (path === '/api/records' && request.method === 'POST') return handleSubmit(request, env)
+  // Season 1 schedule (read-only, computed from the shared season module).
+  if (path === '/api/season' && request.method === 'GET') return json({ ok: true, ...getSeasonStatus(Date.now()) })
   const ghostMatch = /^\/api\/ghost\/([^/]+)$/.exec(path)
   if (ghostMatch && request.method === 'GET') return handleGhost(env, ghostMatch[1], request)
   if (path === '/api/ghost' || path === '/api/ghost/') return fail(400, 'NOT_FOUND', 'Ghost id is missing.')

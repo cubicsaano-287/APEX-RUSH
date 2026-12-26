@@ -215,11 +215,11 @@ export function finalPositionOf(career: CareerSaveData, championshipId: string):
  */
 export function evaluateCareerRequirement(career: CareerSaveData, requirement: string): RequirementStatus {
   switch (requirement) {
-    case 'Win 2 GT Sprint events': {
+    case 'Win 2 National GT Cup events': {
       const wins = winsInChampionship(career, 'b-gt-sprint')
       return {
         met: wins >= 2,
-        detail: wins >= 2 ? 'Won 2 GT Sprint events' : `Win ${wins} / 2 National GT Sprint events`,
+        detail: wins >= 2 ? 'Won 2 National GT Cup events' : `Win ${wins} / 2 National GT Cup rounds`,
       }
     }
     case 'Complete 3 Endurance rounds': {

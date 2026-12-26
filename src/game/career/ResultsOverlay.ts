@@ -1,5 +1,5 @@
 import { formatNumber } from '../menu/save'
-import { TIER_NAMES, formatLapMs, getChampionship, pointsForPosition } from './catalog'
+import { TIER_NAMES, formatLapMs, getChampionship, pointsForPosition, raceTypeLabel } from './catalog'
 import type { CareerRoundSummary } from './store'
 
 const esc = (s: string): string =>
@@ -132,7 +132,7 @@ export function mountCareerResultsOverlay(
           </div>
           <div class="cr-res-event">
             <div class="cr-res-champ">${esc(s.championshipTitle)}</div>
-            <div class="cr-res-meta">${s.laps} LAPS · ${esc(s.vehicleName.toUpperCase())}${s.clean ? ' · CLEAN RACE' : ''}</div>
+            <div class="cr-res-meta">${esc(raceTypeLabel(s.raceType))} · ${s.laps} LAPS · ${esc(s.vehicleName.toUpperCase())}${s.clean ? ' · CLEAN RACE' : ''}</div>
           </div>
         </div>
         <div class="cr-res-stats">
@@ -146,7 +146,7 @@ export function mountCareerResultsOverlay(
 
       <div class="cr-res-grid">
         <section class="cr-res-panel cr-res-classification" aria-label="Race classification">
-          <div class="cr-panel-head"><span class="cr-panel-title">RACE CLASSIFICATION</span><span class="cr-panel-sub">5 CARS · ${s.laps} LAPS</span></div>
+          <div class="cr-panel-head"><span class="cr-panel-title">RACE CLASSIFICATION</span><span class="cr-panel-sub">5 CARS · ${esc(raceTypeLabel(s.raceType))} · ${s.laps} LAPS</span></div>
           <table class="cr-table">
             <thead><tr><th>POS</th><th>DRIVER</th><th>BEST LAP</th><th>GAP</th><th>PTS</th></tr></thead>
             <tbody>${competitorsHtml}</tbody>

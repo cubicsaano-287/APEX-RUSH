@@ -4392,3 +4392,28 @@
     animation-iteration-count: 1 !important;
   }
 }
+
+/* Season 1 leaderboard hub: world-record line in the local venue list */
+.mm-lb-wr {
+  color: var(--tt-cyan, #52d6ff) !important;
+  font-style: normal;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mm-lb-wr.is-empty {
+  color: var(--mm-dim) !important;
+}
+
+.mm-lb-foot {
+  margin: 0;
+  padding: 10px 20px 12px;
+  border-top: 1px solid var(--mm-line);
+  color: var(--mm-dim);
+  font-size: 10.5px;
+  line-height: 1.55;
+}

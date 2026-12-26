@@ -334,7 +334,15 @@ section('career mode')
   eq(replay.storedPosition, 1, 'stored position unchanged')
   eq(replay.attempts, 2, 'attempts counted')
   // Replay multiplier is the one value the payout and results text share.
-  eq(replay.credits.race, Math.round((catalog.CAREER_REWARDS.D.raceCredits + catalog.CAREER_REWARDS.D.positionCredits[3]) * catalog.REPLAY_REWARD_MULTIPLIER), 'replay pays the shared multiplier')
+  eq(
+    replay.credits.race,
+    Math.round(
+      (catalog.CAREER_REWARDS.D.raceCredits + catalog.CAREER_REWARDS.D.positionCredits[3]) *
+        careerStore.raceDistanceFactor('D', finalRound.laps) *
+        catalog.REPLAY_REWARD_MULTIPLIER,
+    ),
+    'replay pays the shared multiplier',
+  )
   eq(replay.credits.championshipBonus, 0, 'no second championship bonus')
   ok(replay.credits.race > 0 && replay.credits.race < last!.credits.race, 'replay pays reduced race credits')
   eq(getSave().profile.credits, creditsBefore + replay.credits.total, 'replay credits added')
@@ -865,6 +873,140 @@ section('career progression (full model)')
   resetSave()
 }
 
+// ---------------------------------------------------- race distance progression
+
+section('race distance progression')
+resetSave()
+{
+  const allRounds = catalog.CAREER_CHAMPIONSHIPS.flatMap((c) => c.rounds.map((r) => ({ champ: c, round: r })))
+  eq(allRounds.length, 37, 'career still has 37 rounds')
+  eq(catalog.CAREER_CHAMPIONSHIPS.length, 13, 'career still has 13 championships')
+
+  // Every round has a valid race type and sits inside the lap window of its type.
+  // Feature is the standard race: its window is 8-12 laps, widened by the tier
+  // window where the two overlap (D 6-7 and C 7-lap rounds are tier features).
+  let typeOk = true
+  let typeLapsOk = true
+  for (const { champ, round } of allRounds) {
+    const meta = catalog.CAREER_RACE_TYPES[round.raceType]
+    if (!meta) {
+      typeOk = false
+      continue
+    }
+    if (round.raceType === 'feature') {
+      const [tierLo, tierHi] = catalog.CAREER_TIER_LAPS[champ.tier]
+      if (round.laps < Math.min(meta.minLaps, tierLo) || round.laps > Math.max(meta.maxLaps, tierHi)) typeLapsOk = false
+    } else if (round.laps < meta.minLaps || round.laps > meta.maxLaps) typeLapsOk = false
+  }
+  ok(typeOk, 'every round has a valid race type')
+  ok(
+    typeLapsOk,
+    'every round sits inside its race type lap window (Sprint 3-5, Endurance 15-25, Feature 8-12 or the tier window where it is lower)',
+  )
+  eq(catalog.CAREER_RACE_TYPES.sprint.maxLaps, 5, 'sprint window is 3-5 laps')
+  eq(catalog.CAREER_RACE_TYPES.feature.minLaps, 8, 'feature starts at 8 laps')
+  eq(catalog.CAREER_RACE_TYPES.feature.maxLaps, 12, 'feature ends at 12 laps')
+  eq(catalog.CAREER_RACE_TYPES.endurance.minLaps, 15, 'endurance starts at 15 laps')
+  eq(catalog.CAREER_RACE_TYPES.endurance.maxLaps, 25, 'endurance ends at 25 laps')
+
+  // Feature rounds follow the tier window: D 5-7, C 7-9, B 9-12, A 12-15, S 15-20.
+  const featureOk = allRounds
+    .filter(({ round }) => round.raceType === 'feature')
+    .every(({ champ, round }) => {
+      const [lo, hi] = catalog.CAREER_TIER_LAPS[champ.tier]
+      return round.laps >= lo && round.laps <= hi
+    })
+  ok(featureOk, 'every feature round follows its tier lap window')
+  ok(allRounds.filter(({ round }) => round.raceType === 'feature').length >= 22, 'most rounds are feature races')
+  ok(allRounds.some(({ round }) => round.raceType === 'sprint'), 'career uses sprint rounds')
+  ok(allRounds.some(({ round }) => round.raceType === 'endurance'), 'career uses endurance rounds')
+
+  // Variation: no tier has all rounds on the same lap count, and no two championships in a tier share a lap list.
+  let varied = true
+  for (const tier of catalog.CAREER_TIER_ORDER) {
+    const champs = catalog.championshipsForTier(tier)
+    const laps = champs.flatMap((c) => c.rounds.map((r) => r.laps))
+    if (new Set(laps).size < 2) varied = false
+    const sigs = champs.map((c) => c.rounds.map((r) => `${r.raceType}:${r.laps}`).join(','))
+    if (new Set(sigs).size !== sigs.length) varied = false
+  }
+  ok(varied, 'tiers vary race distances and no two championships in a tier share a lap list')
+
+  // Discipline structure.
+  const gt = catalog.CAREER_CHAMPIONSHIPS.filter((c) => c.discipline === 'GT')
+  const ow = catalog.CAREER_CHAMPIONSHIPS.filter((c) => c.discipline === 'OPEN WHEEL')
+  const end = catalog.CAREER_CHAMPIONSHIPS.filter((c) => c.discipline === 'ENDURANCE')
+  ok(gt.every((c) => c.rounds.every((r) => r.raceType === 'feature')), 'GT championships are all feature races')
+  ok(ow.every((c) => c.rounds.some((r) => r.raceType === 'sprint')), 'every Open Wheel championship has a sprint round')
+  ok(ow.every((c) => c.rounds.slice(1).every((r) => r.raceType === 'feature')), 'Open Wheel championships are otherwise feature races')
+  ok(end.every((c) => c.rounds.every((r) => r.raceType === 'endurance')), 'Endurance championships are all endurance races')
+  const endLaps = end.flatMap((c) => c.rounds.map((r) => r.laps))
+  ok(endLaps.every((l) => l >= 15 && l <= 25), 'endurance rounds run 15-25 laps')
+  eq(catalog.getEvent('s-end-r3')?.laps, 25, 'World 24 Final is 25 laps')
+  eq(catalog.getEvent('s-end-r3')?.raceType, 'endurance', 'World 24 Final is an endurance race')
+  ok((catalog.getEvent('s-gt-r3')?.laps ?? 0) >= 18, 'World GT finale is at least 18 laps')
+  ok((catalog.getEvent('s-ow-r3')?.laps ?? 0) >= 18, 'World Open Wheel finale is at least 18 laps')
+  ok(catalog.CAREER_CHAMPIONSHIPS.every((c) => c.rounds[0].raceType === 'sprint' || c.rounds[0].raceType === 'feature' || c.rounds[0].raceType === 'endurance'), 'every championship has a classified opening round')
+
+  // Distance reward factor: mean 1.0 per tier, monotonic in laps, total per tier preserved.
+  for (const tier of catalog.CAREER_TIER_ORDER) {
+    const rounds = catalog.CAREER_CHAMPIONSHIPS.filter((c) => c.tier === tier).flatMap((c) => c.rounds)
+    const meanFactor = rounds.reduce((s, r) => s + careerStore.raceDistanceFactor(tier, r.laps), 0) / rounds.length
+    near(meanFactor, 1, 1e-9, `tier ${tier} distance factor averages 1.0`)
+    const sorted = rounds.slice().sort((a, b) => a.laps - b.laps)
+    const shortPay = careerStore.getPositionReward(tier, 1, sorted[0].laps)
+    const longPay = careerStore.getPositionReward(tier, 1, sorted[sorted.length - 1].laps)
+    ok(longPay.credits > shortPay.credits, `tier ${tier} longer race pays more credits (${longPay.credits} > ${shortPay.credits})`)
+    ok(longPay.xp > shortPay.xp, `tier ${tier} longer race pays more XP (${longPay.xp} > ${shortPay.xp})`)
+    const table = catalog.CAREER_REWARDS[tier]
+    const oldTotal = rounds.length * (table.raceCredits + table.positionCredits[0])
+    const newTotal = rounds.reduce((s, r) => s + careerStore.getPositionReward(tier, 1, r.laps).credits, 0)
+    ok(Math.abs(newTotal - oldTotal) <= rounds.length, `tier ${tier} one-pass win credits stay level (${newTotal} vs ${oldTotal})`)
+    const defaultPay = careerStore.getPositionReward(tier, 1)
+    eq(defaultPay.credits, table.raceCredits + table.positionCredits[0], `tier ${tier} default reward equals the tier table`)
+  }
+  ok(careerStore.raceDistanceFactor('D', 5) < careerStore.raceDistanceFactor('D', 6), 'factor grows with laps')
+
+  // Prep carries the race type and lap count; the recorded summary matches the distance factor.
+  const r1 = catalog.getEvent('d-coastal-r1')!
+  const prep = careerStore.prepareCareerRace(r1.id)
+  ok(prep.ok && prep.config !== null, 'sprint opener can be entered')
+  eq(prep.config?.raceType, 'sprint', 'race config carries the race type')
+  eq(prep.config?.totalLaps, 5, 'race config carries the lap count')
+  const rivals = [{ id: 'player', name: 'P', isPlayer: true, position: 3, bestLapMs: 30000, finishTimeMs: 152000, gapMs: 0, lapsCompleted: 5 }]
+  for (const rv of catalog.RIVAL_PROFILES) {
+    const pos = rv.id === catalog.RIVAL_PROFILES[0].id ? 1 : rv.id === catalog.RIVAL_PROFILES[1].id ? 2 : rv.id === catalog.RIVAL_PROFILES[2].id ? 4 : 5
+    rivals.push({ id: rv.id, name: rv.name, isPlayer: false, position: pos, bestLapMs: 30100, finishTimeMs: 152000 + pos * 500, gapMs: pos * 500, lapsCompleted: 5 })
+  }
+  const creditsBefore = getSave().profile.credits
+  const sum = careerStore.recordCareerRound({
+    eventId: r1.id,
+    vehicleId: getSave().garage.selectedVehicleId,
+    position: 3,
+    totalTimeMs: 152000,
+    bestLapMs: 30000,
+    clean: true,
+    barrierContacts: 0,
+    carContacts: 0,
+    competitors: rivals,
+  })
+  eq(sum.raceType, 'sprint', 'round summary carries the race type')
+  eq(sum.laps, 5, 'round summary carries the lap count')
+  const tableD = catalog.CAREER_REWARDS.D
+  eq(
+    sum.credits.race,
+    Math.round((tableD.raceCredits + tableD.positionCredits[2]) * careerStore.raceDistanceFactor('D', 5)),
+    'sprint pays the distance-scaled race credits',
+  )
+  eq(
+    sum.xp.race,
+    Math.round((tableD.raceXp + tableD.positionXp[2]) * careerStore.raceDistanceFactor('D', 5)),
+    'sprint pays the distance-scaled race XP',
+  )
+  eq(getSave().profile.credits, creditsBefore + sum.credits.total, 'distance-scaled credits added to the save')
+  resetSave()
+}
+
 // ------------------------------------------------------- AI difficulty presets
 
 section('AI difficulty presets')
@@ -1165,6 +1307,158 @@ section('Season 1 online: client caching and offline fallback')
   window.localStorage.clear()
   onlineClient.clearOnlineIdentity()
   resetSave()
+}
+
+section('Season 1 online: favourite rival ghosts')
+{
+  resetSave()
+  onlineClient.clearFavouriteRivals()
+  onlineClient.clearRivalSelection('coastal')
+  const mk = (recordId: number, circuitId: string, playerName = 'ALEX') => ({
+    recordId,
+    circuitId,
+    vehicleId: 'apex-gp',
+    vehicleName: 'APEX GP',
+    playerName,
+    lapMs: 38000 + recordId,
+    sectors: [12000, 25000, 38000 + recordId] as [number, number, number],
+    date: 123,
+  })
+  eq(onlineClient.getFavouriteRivals('coastal').length, 0, 'no favourites at start')
+  eq(onlineClient.addFavouriteRival(mk(7, 'coastal')), true, 'favourite rival is saved')
+  eq(onlineClient.addFavouriteRival(mk(3, 'coastal', 'MILA')), true, 'second favourite is saved')
+  eq(onlineClient.addFavouriteRival(mk(5, 'neon')), true, 'favourite is stored per circuit')
+  const coastalFavs = onlineClient.getFavouriteRivals('coastal')
+  eq(coastalFavs.length, 2, 'two favourites on coastal')
+  eq(coastalFavs[0].recordId, 3, 'newest favourite is first')
+  eq(onlineClient.getFavouriteRivals('neon').length, 1, 'neon has its own favourites')
+  ok(onlineClient.isFavouriteRival('coastal', 7) && !onlineClient.isFavouriteRival('neon', 7), 'favourite lookup is per circuit')
+  eq(onlineClient.addFavouriteRival(mk(7, 'coastal')), true, 'saving the same rival again is accepted')
+  eq(onlineClient.getFavouriteRivals('coastal').length, 2, 'saving the same rival again does not duplicate it')
+  eq(onlineClient.addFavouriteRival({ ...mk(9, 'neon'), circuitId: 'coastal' }), false, 'mismatched circuit is refused')
+  eq(onlineClient.addFavouriteRival({ ...mk(9, 'coastal'), lapMs: -5 }), false, 'invalid lap time is refused')
+  eq(onlineClient.addFavouriteRival({ ...mk(9, 'coastal'), playerName: 7 as unknown as string }), false, 'invalid driver name is refused')
+  eq(onlineClient.addFavouriteRival({ ...mk(9, 'coastal'), recordId: NaN }), false, 'non-finite record id is refused')
+  // Capacity: 8 per circuit.
+  for (let id = 100; id < 106; id++) onlineClient.addFavouriteRival(mk(id, 'desert'))
+  eq(onlineClient.getFavouriteRivals('desert').length, 6, 'six favourites stored on desert')
+  eq(onlineClient.addFavouriteRival(mk(106, 'desert')), true, 'seventh favourite fits')
+  eq(onlineClient.addFavouriteRival(mk(107, 'desert')), true, 'eighth favourite fits')
+  eq(onlineClient.getFavouriteRivals('desert').length, 8, 'favourite list holds eight')
+  eq(onlineClient.addFavouriteRival(mk(108, 'desert')), false, 'ninth favourite is refused')
+  eq(onlineClient.getFavouriteRivals('desert').length, 8, 'favourite list stays at eight')
+  // The active rival is separate from favourites.
+  onlineClient.setRivalSelection(mk(7, 'coastal'))
+  eq(onlineClient.getRivalSelection('coastal')?.recordId, 7, 'favourite can be set as the active rival')
+  eq(onlineClient.isFavouriteRival('coastal', 7), true, 'setting a rival keeps it in favourites')
+  onlineClient.clearRivalSelection('coastal')
+  eq(onlineClient.getFavouriteRivals('coastal').length, 2, 'clearing the rival keeps favourites')
+  onlineClient.removeFavouriteRival('coastal', 7)
+  eq(onlineClient.isFavouriteRival('coastal', 7), false, 'favourite can be removed')
+  eq(onlineClient.getFavouriteRivals('coastal').length, 1, 'one favourite left on coastal')
+  onlineClient.removeFavouriteRival('coastal', 9999)
+  eq(onlineClient.getFavouriteRivals('coastal').length, 1, 'removing an unknown favourite does nothing')
+  const stored = JSON.parse(window.localStorage.getItem('apex-rush.tt.favourites.v1') ?? '{}') as Record<string, unknown[]>
+  ok(Array.isArray(stored.coastal) && stored.coastal.length === 1, 'favourites are stored in local storage')
+  ok(Array.isArray(stored.desert) && stored.desert.length === 8, 'all saved favourites persist')
+  // Corrupt storage is ignored safely.
+  window.localStorage.setItem('apex-rush.tt.favourites.v1', '{"coastal":[{"recordId":"x"},null],"neon":"junk"}')
+  eq(onlineClient.getFavouriteRivals('coastal').length, 0, 'corrupt favourite entries are dropped')
+  eq(onlineClient.getFavouriteRivals('neon').length, 0, 'corrupt favourite list is ignored')
+  onlineClient.clearFavouriteRivals()
+  eq(onlineClient.getFavouriteRivals('desert').length, 0, 'all favourites can be cleared')
+}
+
+section('Season 1 online: favourite ghosts work offline from the cache')
+{
+  onlineClient.clearGhostCache()
+  const payload = { v: 1, durationMs: 40000, sampleMs: 50, frames: [0, 0, 0, 0, 0, 0, 40000, 10, 0, 10, 0, 1] }
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async () => new Response(JSON.stringify(payload), { status: 200, headers: { 'Content-Type': 'application/json' } })) as typeof fetch
+  for (let id = 1; id <= 8; id++) await onlineClient.downloadGhost(id)
+  let allCached = true
+  for (let id = 1; id <= 8; id++) if (!onlineClient.getCachedGhost(id)) allCached = false
+  ok(allCached, 'eight downloaded ghosts stay cached for offline racing')
+  await onlineClient.downloadGhost(9)
+  eq(onlineClient.getCachedGhost(1), null, 'ninth download evicts the oldest cached ghost')
+  ok(!!onlineClient.getCachedGhost(9), 'newest ghost is cached')
+  // Offline: a cached favourite ghost is usable with no network.
+  globalThis.fetch = (async () => {
+    throw new Error('offline')
+  }) as typeof fetch
+  const offlineGhost = await onlineClient.downloadGhost(8)
+  eq(offlineGhost.frames.length, 12, 'cached favourite ghost is returned while offline')
+  let code = ''
+  try {
+    await onlineClient.downloadGhost(1)
+  } catch (err) {
+    code = err instanceof onlineClient.OnlineError ? err.code : 'OTHER'
+  }
+  eq(code, 'OFFLINE', 'uncached ghost offline gives a clear OFFLINE error')
+  globalThis.fetch = originalFetch
+  onlineClient.clearGhostCache()
+}
+
+section('Season 1 online: season schedule architecture')
+{
+  const season = await import('../online/season')
+  const def = season.SEASON_1
+  eq(def.id, 'season-1', 'season id is set')
+  eq(def.weeks.length, 10, 'season 1 has ten weeks')
+  ok(def.weeks.every((w) => season.isOnlineCircuitId(w.circuitId)), 'every week features a real circuit')
+  const featured = def.weeks.map((w) => w.circuitId)
+  ok(catalog !== null && ['coastal', 'neon', 'desert', 'mountain', 'tropical'].every((id) => featured.filter((c) => c === id).length === 2), 'every circuit is featured twice')
+  ok(def.weeks.every((w, i) => i === 0 || w.circuitId !== def.weeks[i - 1].circuitId), 'no circuit is featured two weeks in a row')
+  ok(def.weeks.every((w) => w.title.length > 2 && w.challenge.label.length > 2), 'every week has a title and a challenge label')
+  const challengeOk = def.weeks.every((w) => {
+    if (w.challenge.kind === 'class') return !!w.challenge.discipline && (careerAiMod !== null) && ['GT', 'OPEN WHEEL', 'ENDURANCE'].includes(w.challenge.discipline)
+    if (w.challenge.kind === 'tier') return !!w.challenge.tier && ['D', 'C', 'B', 'A', 'S'].includes(w.challenge.tier)
+    return w.challenge.kind === 'all'
+  })
+  ok(challengeOk, 'every weekly challenge is a valid class, tier or open challenge')
+  ok(def.weeks.some((w) => w.challenge.kind === 'class') && def.weeks.some((w) => w.challenge.kind === 'tier') && def.weeks.some((w) => w.challenge.kind === 'all'), 'season rotates class, tier and open challenges')
+  eq(season.weekIndexAt(def, def.startAt), 0, 'week 0 starts at the season start')
+  eq(season.weekIndexAt(def, def.startAt + def.weekMs - 1), 0, 'week 1 runs until the next week starts')
+  eq(season.weekIndexAt(def, def.startAt + def.weekMs), 1, 'week 2 starts one week later')
+  eq(new Date(def.startAt).getUTCDay(), 1, 'season starts on a Monday (UTC)')
+  ok(def.weeks.every((_, i) => { const w = season.seasonWeekInfo(def, i); return new Date(w.startsAt).getUTCDay() === 1 && w.endsAt - w.startsAt === def.weekMs }), 'every week starts on Monday UTC and lasts a week')
+  const before = season.getSeasonStatus(def.startAt - 1)
+  eq(before.phase, 'upcoming', 'phase before the start is upcoming')
+  eq(before.week, 0, 'no current week before the start')
+  eq(before.current, null, 'no current week info before the start')
+  eq(before.next?.week, 1, 'week 1 is shown as the next week before the start')
+  ok(before.next?.circuitId === def.weeks[0].circuitId && before.next?.challenge.label === def.weeks[0].challenge.label, 'next week carries the week 1 circuit and challenge')
+  const w1 = season.getSeasonStatus(def.startAt)
+  eq(w1.phase, 'active', 'phase at the start is active')
+  eq(w1.week, 1, 'week 1 is active at the start')
+  eq(w1.current?.circuitId, def.weeks[0].circuitId, 'current week uses the week 1 circuit')
+  eq(w1.next?.week, 2, 'next week is week 2')
+  eq(w1.totalWeeks, 10, 'status reports the number of weeks')
+  const w6 = season.getSeasonStatus(def.startAt + 5 * def.weekMs + 123456)
+  eq(w6.week, 6, 'week 6 is active five weeks in')
+  eq(w6.current?.title, def.weeks[5].title, 'current week title matches the schedule')
+  const last = season.getSeasonStatus(def.startAt + 10 * def.weekMs - 1)
+  eq(last.week, 10, 'week 10 is the last active week')
+  eq(last.next, null, 'there is no next week after week 10')
+  const end = season.getSeasonStatus(def.startAt + 10 * def.weekMs)
+  eq(end.phase, 'finished', 'phase after the last week is finished')
+  eq(end.current, null, 'no current week after the end')
+  eq(end.week, 10, 'finished season reports the last week number')
+  eq(season.getSeasonStatus(NaN).phase, 'upcoming', 'invalid time falls back safely')
+  eq(JSON.stringify(season.challengeFilters({ kind: 'class', discipline: 'GT', label: 'x' })), JSON.stringify({ discipline: 'GT', tier: '' }), 'class challenge maps to the class filter')
+  eq(JSON.stringify(season.challengeFilters({ kind: 'tier', tier: 'B', label: 'x' })), JSON.stringify({ discipline: '', tier: 'B' }), 'tier challenge maps to the tier filter')
+  eq(JSON.stringify(season.challengeFilters({ kind: 'all', label: 'x' })), JSON.stringify({ discipline: '', tier: '' }), 'open week maps to no filter')
+  eq(JSON.stringify(season.challengeFilters({ kind: 'class', discipline: 'BOGUS', label: 'x' })), JSON.stringify({ discipline: '', tier: '' }), 'unknown class is ignored')
+  // Every scheduled challenge can be opened as a leaderboard query.
+  let queryOk = true
+  for (const w of def.weeks) {
+    const f = season.challengeFilters(w.challenge)
+    const p = new URLSearchParams({ circuit: w.circuitId })
+    if (f.discipline) p.set('class', f.discipline)
+    if (f.tier) p.set('tier', f.tier)
+    if (!p.get('circuit')) queryOk = false
+  }
+  ok(queryOk, 'every week produces a valid leaderboard query')
 }
 
 // ---------------------------------------------------------------- summary

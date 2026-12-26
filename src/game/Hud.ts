@@ -96,6 +96,7 @@ export class Hud {
   private lastGear = ''
   private lastLap = -1
   private totalLaps: number | null = null
+  private readonly raceTypeEl: HTMLElement
   private lastPosition = -1
   private lastFieldSize = -1
   private lastLapTime = ''
@@ -120,6 +121,7 @@ export class Hud {
       <div id="hud-left">
         <div id="hud-lap" class="panel inline">
           <div class="lap-row"><span class="label">LAP</span><span id="lap-num" class="lap-num">1</span></div>
+          <div id="lap-race-type" class="lap-race-type"></div>
           <div class="time-row"><span class="label">TIME</span><span id="lap-time" class="time-main">0:00.000</span></div>
           <div class="time-row sub"><span class="label">BEST</span><span id="best-time">--:--.---</span></div>
           <div class="time-row sub"><span class="label">LAST</span><span id="last-time">--:--.---</span></div>
@@ -198,6 +200,7 @@ export class Hud {
 
     const q = <T extends Element>(sel: string): T => this.root.querySelector(sel) as T
     this.lapNumEl = q<HTMLElement>('#lap-num')
+    this.raceTypeEl = q<HTMLElement>('#lap-race-type')
     this.posNumEl = q<HTMLElement>('#pos-num')
     this.posTotalEl = q<HTMLElement>('#pos-total')
     this.lapTimeEl = q<HTMLElement>('#lap-time')
@@ -305,10 +308,16 @@ export class Hud {
     return this.root
   }
 
-  /** Career races show "lap/total" in the lap panel. Pass null to clear. */
-  setTotalLaps(total: number | null): void {
+  /**
+   * Career races show "lap/total" and the race type (SPRINT / FEATURE /
+   * ENDURANCE) in the lap panel. Pass null to clear.
+   */
+  setTotalLaps(total: number | null, raceTypeLabel?: string): void {
     this.totalLaps = total !== null && total > 0 ? Math.round(total) : null
     this.lastLap = -1
+    const label = this.totalLaps && raceTypeLabel ? raceTypeLabel : ''
+    this.raceTypeEl.textContent = label
+    this.raceTypeEl.style.display = label ? '' : 'none'
   }
 
   setCountdown(text: string | null): void {

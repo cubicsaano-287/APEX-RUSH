@@ -173,7 +173,7 @@ export const VEHICLE_DEFINITIONS: readonly VehicleDefinition[] = [
     defaultPaint: ORANGE,
     defaultWheels: 'forged',
     physics: { massKg: 915, engineForceMul: 1.31, topSpeedMul: 1.2, brakeForceMul: 1.17, gripMul: 1.24, steerMul: 1.13, nitroMul: 1.2 },
-    unlock: { price: 34000, minLevel: 3, championship: 'Win 2 GT Sprint events' },
+    unlock: { price: 34000, minLevel: 3, championship: 'Win 2 National GT Cup events' },
   },
   {
     id: 'talon-r',

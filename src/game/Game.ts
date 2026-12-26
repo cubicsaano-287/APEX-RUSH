@@ -40,6 +40,7 @@ import {
 import { getEffectiveVehicleTuning, getSelectedVehicle, getVehicleLook } from './vehicles/garage'
 import { getVehicleDefinition } from './vehicles/definitions'
 import { buildCareerAIProfiles } from './career/ai'
+import { raceTypeLabel } from './career/catalog'
 import { aiModelCycleFor } from './vehicle/models'
 import {
   circuitsShareLayout,
@@ -279,7 +280,7 @@ export class Game {
       this.ttHud = new TimeTrialHud(this.hud.element, tt)
       this.ttRecorder = new GhostRecorder()
     } else if (this.career) {
-      this.hud.setTotalLaps(this.career.totalLaps)
+      this.hud.setTotalLaps(this.career.totalLaps, raceTypeLabel(this.career.raceType))
     }
     this.hud.setCameraName(this.chase.modeName)
     if (tt && this.ttCircuit) {

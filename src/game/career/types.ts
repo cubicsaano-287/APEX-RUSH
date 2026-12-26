@@ -8,6 +8,14 @@ export type CareerTier = VehicleTier
 
 export type ObjectiveType = 'position' | 'lapTime' | 'cleanRace' | 'beatRival' | 'vehicleClass'
 
+/**
+ * Race-distance category of a career round.
+ * - sprint: 3-5 laps, short and intense (introductory events, selected Open Wheel rounds)
+ * - feature: 8-12 laps, standard championship races
+ * - endurance: 15-25 laps, long races (Endurance championships, prestigious finals)
+ */
+export type CareerRaceType = 'sprint' | 'feature' | 'endurance'
+
 /** Optional event objective. Rewards pay once, the first time it is met. */
 export interface CareerObjective {
   id: string
@@ -52,6 +60,8 @@ export interface CareerRound {
   envId: EnvironmentId
   timeMode: TimeMode
   weatherMode: WeatherMode
+  /** Race distance category; `laps` must sit inside the category window. */
+  raceType: CareerRaceType
   laps: number
   objectives: CareerObjective[]
 }
@@ -86,6 +96,7 @@ export interface CareerRaceConfig {
   eventId: string
   envId: EnvironmentId
   totalLaps: number
+  raceType: CareerRaceType
   timeMode: TimeMode
   weatherMode: WeatherMode
   ai: CareerAIDifficulty

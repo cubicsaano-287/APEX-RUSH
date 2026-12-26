@@ -5,6 +5,7 @@ import {
   CAREER_CHAMPIONSHIPS,
   CAREER_REWARDS,
   CAREER_TIERS,
+  championshipLaps,
   CAREER_TIER_ORDER,
   TIER_NAMES,
   championshipsForTier,
@@ -13,6 +14,7 @@ import {
   getChampionship,
   getEvent,
   pointsForPosition,
+  raceTypeLabel,
   tierIndex,
 } from './catalog'
 import { ordinal } from './ResultsOverlay'
@@ -425,7 +427,7 @@ export class CareerScreen {
           <button type="button" class="cr-champ-card ${c.id === champ.id ? 'is-active' : ''} ${cLocked ? 'is-locked' : ''} ${cDone ? 'is-complete' : ''}" data-action="select-championship" data-championship-id="${c.id}" aria-pressed="${c.id === champ.id}">
             <span class="cr-champ-top">
               <span class="cr-champ-disc">${esc(disciplineName(c.discipline))}</span>
-              <span class="cr-champ-rounds">${c.rounds.length} ROUNDS${cLocked ? ' · LOCKED' : cDone ? ' · COMPLETE' : ''}</span>
+              <span class="cr-champ-rounds">${c.rounds.length} ROUNDS · ${championshipLaps(c)} LAPS${cLocked ? ' · LOCKED' : cDone ? ' · COMPLETE' : ''}</span>
             </span>
             <span class="cr-champ-short">${esc(c.short)}</span>
             <span class="cr-champ-title">${esc(c.title)}</span>
@@ -453,7 +455,7 @@ export class CareerScreen {
             <span class="cr-round-num">${String(r.round).padStart(2, '0')}</span>
             <span class="cr-round-body">
               <span class="cr-round-name">${esc(r.name)}</span>
-              <span class="cr-round-meta">${esc(rEnv.name)} · ${r.laps} LAPS · ${esc(r.timeMode.toUpperCase())} · ${esc(r.weatherMode.toUpperCase())}</span>
+              <span class="cr-round-meta">${esc(rEnv.name)} · ${esc(raceTypeLabel(r.raceType))} · ${r.laps} LAPS · ${esc(r.timeMode.toUpperCase())} · ${esc(r.weatherMode.toUpperCase())}</span>
             </span>
             <span class="cr-round-status">${esc(rLabel)}</span>
           </button>`
@@ -544,8 +546,9 @@ export class CareerScreen {
       .join('')
 
     const tierRewards = CAREER_REWARDS[champ.tier]
-    const winReward = getPositionReward(champ.tier, 1)
-    const fifthReward = getPositionReward(champ.tier, 5)
+    // Race rewards scale with the race distance (laps) of this event.
+    const winReward = getPositionReward(champ.tier, 1, event.laps)
+    const fifthReward = getPositionReward(champ.tier, 5, event.laps)
     const bonusFirst = getChampionshipBonus(champ.tier, 1)
 
     const enterLabel = entry.canEnter ? (isReplay ? 'REPLAY RACE' : 'ENTER RACE') : 'ENTRY LOCKED'
@@ -569,6 +572,7 @@ export class CareerScreen {
         </div>
         <div class="cr-event-meta">
           <span class="cr-meta-item"><span>VENUE</span><b>${esc(env.name)}</b></span>
+          <span class="cr-meta-item"><span>RACE TYPE</span><b>${esc(raceTypeLabel(event.raceType))}</b></span>
           <span class="cr-meta-item"><span>LAPS</span><b>${event.laps}</b></span>
           <span class="cr-meta-item"><span>TIME</span><b>${esc(event.timeMode.toUpperCase())}</b></span>
           <span class="cr-meta-item"><span>WEATHER</span><b>${esc(event.weatherMode.toUpperCase())}</b></span>
@@ -597,12 +601,12 @@ export class CareerScreen {
           <div class="cr-section-head"><span>REWARDS</span><span class="cr-section-sub">TIER ${champ.tier} PAYOUT</span></div>
           <div class="cr-reward-grid">
             <div class="cr-reward-tile">
-              <span class="cr-reward-kicker">RACE WIN · P1</span>
+              <span class="cr-reward-kicker">RACE WIN · P1 · ${event.laps} LAPS</span>
               <b class="cr-reward-value">${formatNumber(winReward.credits)} CR</b>
               <span class="cr-reward-xp">+${winReward.xp} XP</span>
             </div>
             <div class="cr-reward-tile">
-              <span class="cr-reward-kicker">P5 FINISH</span>
+              <span class="cr-reward-kicker">P5 FINISH · ${event.laps} LAPS</span>
               <b class="cr-reward-value">${formatNumber(fifthReward.credits)} CR</b>
               <span class="cr-reward-xp">+${fifthReward.xp} XP</span>
             </div>

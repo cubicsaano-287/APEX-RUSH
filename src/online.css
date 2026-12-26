@@ -577,3 +577,199 @@
     transition: none;
   }
 }
+
+/* ---- Season 1 banner, circuit picker (main menu hub) and favourite ghosts */
+
+.tt-online-season {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin-bottom: 10px;
+  padding: 10px 14px;
+  border: 1px solid rgba(255, 211, 106, 0.28);
+  border-left: 3px solid var(--tt-gold, #ffd36a);
+  border-radius: 4px;
+  background: linear-gradient(115deg, rgba(255, 211, 106, 0.08), rgba(255, 138, 42, 0.03));
+}
+
+.tt-online-season-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.tt-online-season-flag {
+  color: var(--tt-gold, #ffd36a);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+}
+
+.tt-online-season-body b {
+  color: var(--tt-text, #f3eee3);
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.tt-online-season-body em {
+  color: var(--tt-dim, #6d7885);
+  font-style: normal;
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+
+.tt-online-season-btn {
+  appearance: none;
+  padding: 7px 12px;
+  border: 1px solid rgba(255, 211, 106, 0.5);
+  border-radius: 3px;
+  background: rgba(255, 211, 106, 0.1);
+  color: var(--tt-gold, #ffd36a);
+  font: inherit;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.tt-online-season-btn:hover {
+  background: var(--tt-gold, #ffd36a);
+  color: #1a1405;
+}
+
+.tt-online-circuitpick {
+  margin-bottom: 10px;
+}
+
+.tt-online-fav-btn {
+  appearance: none;
+  width: 28px;
+  height: 26px;
+  margin-right: 6px;
+  padding: 0;
+  border: 1px solid var(--tt-line-strong, rgba(255, 255, 255, 0.17));
+  border-radius: 3px;
+  background: transparent;
+  color: var(--tt-dim, #6d7885);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+
+.tt-online-fav-btn:hover {
+  border-color: var(--tt-gold, #ffd36a);
+  color: var(--tt-gold, #ffd36a);
+}
+
+.tt-online-fav-btn.is-on {
+  border-color: rgba(255, 211, 106, 0.5);
+  background: rgba(255, 211, 106, 0.12);
+  color: var(--tt-gold, #ffd36a);
+}
+
+.tt-online-favs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+  padding: 9px 13px 10px;
+  border: 1px solid rgba(255, 211, 106, 0.24);
+  border-left: 3px solid var(--tt-gold, #ffd36a);
+  border-radius: 4px;
+  background: rgba(255, 211, 106, 0.04);
+}
+
+.tt-online-favs-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--tt-gold, #ffd36a);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+}
+
+.tt-online-favs-head em {
+  color: var(--tt-dim, #6d7885);
+  font-style: normal;
+  font-size: 9px;
+  letter-spacing: 0.1em;
+}
+
+.tt-online-fav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 6px 8px;
+  border: 1px solid var(--tt-line, rgba(255, 255, 255, 0.085));
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.22);
+  font-size: 11.5px;
+  color: var(--tt-muted, #9aa6b4);
+}
+
+.tt-online-fav.is-rival {
+  border-color: rgba(82, 214, 255, 0.3);
+  background: rgba(82, 214, 255, 0.06);
+}
+
+.tt-online-fav-star {
+  color: var(--tt-gold, #ffd36a);
+  font-size: 12px;
+}
+
+.tt-online-fav b {
+  color: var(--tt-text, #f3eee3);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+
+.tt-online-fav-time {
+  color: var(--tt-text, #f3eee3);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.tt-online-fav-car {
+  color: var(--tt-dim, #6d7885);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+}
+
+.tt-online-fav .tt-online-challenge {
+  margin-left: auto;
+}
+
+.tt-online-fav .tt-online-clear {
+  margin-left: 0;
+}
+
+/* Main menu leaderboard hub: wider panel, no clipping of the table wrapper */
+.mm-online-board {
+  padding: 16px 20px 18px;
+  overflow: visible;
+}
+
+.mm-online-board .tt-online-head {
+  margin-bottom: 12px;
+}
+
+@media (max-width: 640px) {
+  .mm-online-board {
+    padding: 12px 12px 14px;
+  }
+  .tt-online-fav .tt-online-challenge {
+    margin-left: 0;
+  }
+}

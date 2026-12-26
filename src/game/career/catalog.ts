@@ -6,6 +6,7 @@ import type {
   CareerChampionship,
   CareerObjective,
   CareerRound,
+  CareerRaceType,
   CareerTier,
   CareerTierInfo,
 } from './types'
@@ -71,6 +72,48 @@ export const TIER_NAMES: Record<CareerTier, string> = {
   B: 'NATIONAL RACING',
   A: 'EUROPEAN RACING',
   S: 'WORLD CHAMPIONSHIP',
+}
+
+/**
+ * Career race-distance model.
+ *
+ * Target lap window per tier (Feature races):
+ *   D Local 5-7, C Regional 7-9, B National 9-12, A European 12-15, S World 15-20.
+ * Sprint races (3-5 laps) are used for introductory events and selected Open
+ * Wheel rounds. Endurance races (15-25 laps) are used for the Endurance
+ * championships, scaled by tier. See docs/RACE-DISTANCE-REPORT.md.
+ */
+export const CAREER_TIER_LAPS: Record<CareerTier, readonly [number, number]> = {
+  D: [5, 7],
+  C: [7, 9],
+  B: [9, 12],
+  A: [12, 15],
+  S: [15, 20],
+}
+
+export const CAREER_RACE_TYPES: Record<
+  CareerRaceType,
+  { label: string; minLaps: number; maxLaps: number; description: string }
+> = {
+  sprint: { label: 'SPRINT', minLaps: 3, maxLaps: 5, description: 'Short, intense races.' },
+  feature: {
+    label: 'FEATURE',
+    minLaps: 8,
+    maxLaps: 12,
+    description: 'Standard championship races: consistency, overtaking and racecraft.',
+  },
+  endurance: {
+    label: 'ENDURANCE',
+    minLaps: 15,
+    maxLaps: 25,
+    description: 'Long races: sustained concentration and consistency.',
+  },
+}
+
+export const CAREER_RACE_TYPE_ORDER: readonly CareerRaceType[] = ['sprint', 'feature', 'endurance']
+
+export function raceTypeLabel(type: CareerRaceType): string {
+  return CAREER_RACE_TYPES[type]?.label ?? type.toUpperCase()
 }
 
 /**
@@ -326,6 +369,7 @@ interface RoundSpec {
   envId: EnvironmentId
   timeMode: TimeMode
   weatherMode: WeatherMode
+  raceType: CareerRaceType
   laps: number
   objectives: CareerObjective[]
 }
@@ -345,6 +389,7 @@ interface ChampionshipSpec {
 
 const SPECS: ChampionshipSpec[] = [
   // ---------------------------------------------------------- D LOCAL RACING
+  // Distance: Sprint 5-lap openers and Feature 6-7 lap finales (tier window 5-7).
   {
     id: 'd-coastal-rookie',
     tier: 'D',
@@ -353,7 +398,7 @@ const SPECS: ChampionshipSpec[] = [
     short: 'COASTAL ROOKIE CUP',
     tagline: 'Your first championship',
     description:
-      'Two sprint rounds on the Coastal Highway. Clean driving and a calm head matter more than raw pace here.',
+      'Two rounds on the Coastal Highway: a five-lap sprint opener and a six-lap sunset feature. Clean driving and a calm head matter more than raw pace here.',
     minVehicleTier: 'D',
     rounds: [
       {
@@ -362,7 +407,8 @@ const SPECS: ChampionshipSpec[] = [
         envId: 'coastal',
         timeMode: 'day',
         weatherMode: 'clear',
-        laps: 2,
+        raceType: 'sprint',
+        laps: 5,
         objectives: objectives('D', [{ kind: 'podium' }, { kind: 'lap' }]),
       },
       {
@@ -371,7 +417,8 @@ const SPECS: ChampionshipSpec[] = [
         envId: 'coastal',
         timeMode: 'sunset',
         weatherMode: 'clear',
-        laps: 2,
+        raceType: 'feature',
+        laps: 6,
         objectives: objectives('D', [{ kind: 'rival', rivalId: 'balanced' }, { kind: 'clean' }]),
       },
     ],
@@ -384,7 +431,7 @@ const SPECS: ChampionshipSpec[] = [
     short: 'NEON CITY CLUB',
     tagline: 'Lights, night and close racing',
     description:
-      'Two night races under the Neon City skyline. The club series rewards tidy lines and confident braking.',
+      'Two night races under the Neon City skyline: a five-lap sprint opener and a seven-lap finale. The club series rewards tidy lines and confident braking.',
     minVehicleTier: 'D',
     rounds: [
       {
@@ -393,7 +440,8 @@ const SPECS: ChampionshipSpec[] = [
         envId: 'neon',
         timeMode: 'night',
         weatherMode: 'clear',
-        laps: 2,
+        raceType: 'sprint',
+        laps: 5,
         objectives: objectives('D', [{ kind: 'podium' }, { kind: 'clean' }]),
       },
       {
@@ -402,12 +450,14 @@ const SPECS: ChampionshipSpec[] = [
         envId: 'neon',
         timeMode: 'night',
         weatherMode: 'clear',
-        laps: 2,
+        raceType: 'feature',
+        laps: 7,
         objectives: objectives('D', [{ kind: 'lap' }, { kind: 'rival', rivalId: 'defensive' }]),
       },
     ],
   },
   // ------------------------------------------------------- C REGIONAL RACING
+  // Distance: Feature rounds of 7, 8 and 9 laps (tier window 7-9).
   {
     id: 'c-regional-circuit',
     tier: 'C',
@@ -416,16 +466,17 @@ const SPECS: ChampionshipSpec[] = [
     short: 'REGIONAL CIRCUIT',
     tagline: 'Three venues, one regional crown',
     description:
-      'Three rounds across Mountain Pass, Neon City and the Coastal Highway. A Tier C car is required.',
+      'Three feature rounds across Mountain Pass, Neon City and the Coastal Highway, from seven to nine laps. A Tier C car is required.',
     minVehicleTier: 'C',
     rounds: [
       {
         id: 'c-circuit-r1',
-        name: 'Round 1 · Alpine Sprint',
+        name: 'Round 1 · Alpine Opener',
         envId: 'mountain',
         timeMode: 'day',
         weatherMode: 'clear',
-        laps: 2,
+        raceType: 'feature',
+        laps: 7,
         objectives: objectives('C', [{ kind: 'podium' }, { kind: 'lap' }]),
       },
       {
@@ -434,7 +485,8 @@ const SPECS: ChampionshipSpec[] = [
         envId: 'neon',
         timeMode: 'night',
         weatherMode: 'clear',
-        laps: 2,
+        raceType: 'feature',
+        laps: 8,
         objectives: objectives('C', [{ kind: 'rival', rivalId: 'aggressive' }, { kind: 'clean' }]),
       },
       {
@@ -443,7 +495,8 @@ const SPECS: ChampionshipSpec[] = [
         envId: 'coastal',
         timeMode: 'day',
         weatherMode: 'clear',
-        laps: 3,
+        raceType: 'feature',
+        laps: 9,
         objectives: objectives('C', [{ kind: 'podium' }, { kind: 'class', vehicleTier: 'C' }]),
       },
     ],
@@ -456,7 +509,7 @@ const SPECS: ChampionshipSpec[] = [
     short: 'SUMMER TOUR',
     tagline: 'Sun, sand and a wet mountain finale',
     description:
-      'Three holiday rounds from Tropical Circuit to a rain-soaked Mountain Pass. A Tier C car is required.',
+      'Three holiday feature rounds from Tropical Circuit to a rain-soaked Mountain Pass, from seven to nine laps. A Tier C car is required.',
     minVehicleTier: 'C',
     rounds: [
       {
@@ -465,7 +518,8 @@ const SPECS: ChampionshipSpec[] = [
         envId: 'tropical',
         timeMode: 'sunset',
         weatherMode: 'clear',
-        laps: 2,
+        raceType: 'feature',
+        laps: 7,
         objectives: objectives('C', [{ kind: 'lap' }, { kind: 'clean' }]),
       },
       {
@@ -474,7 +528,8 @@ const SPECS: ChampionshipSpec[] = [
         envId: 'desert',
         timeMode: 'day',
         weatherMode: 'clear',
-        laps: 2,
+        raceType: 'feature',
+        laps: 9,
         objectives: objectives('C', [{ kind: 'podium' }, { kind: 'rival', rivalId: 'balanced' }]),
       },
       {
@@ -483,49 +538,55 @@ const SPECS: ChampionshipSpec[] = [
         envId: 'mountain',
         timeMode: 'day',
         weatherMode: 'rain',
-        laps: 2,
+        raceType: 'feature',
+        laps: 8,
         objectives: objectives('C', [{ kind: 'rival', rivalId: 'defensive' }, { kind: 'clean' }]),
       },
     ],
   },
   // -------------------------------------------------------- B NATIONAL RACING
+  // GT: Feature 9-11 (tier window 9-12). Open Wheel: one Sprint + Feature 9-10.
+  // Endurance: Endurance 15-17.
   {
     id: 'b-gt-sprint',
     tier: 'B',
     discipline: 'GT',
-    title: 'NATIONAL GT SPRINT',
-    short: 'GT SPRINT',
+    title: 'NATIONAL GT CUP',
+    short: 'GT CUP',
     tagline: 'Production-based power, wheel-to-wheel',
     description:
-      'Three sprint rounds for GT cars. Close racing, late braking and a grid that fights for every metre. Requires a GT car of Tier C or higher.',
+      'Three national feature rounds for GT cars, from nine to eleven laps. Close racing, late braking and a grid that fights for every metre. Requires a GT car of Tier C or higher.',
     minVehicleTier: 'C',
     aiVariant: 'GT',
     rounds: [
       {
         id: 'b-gt-r1',
-        name: 'Round 1 · Coastal Sprint',
+        name: 'Round 1 · Coastal National',
         envId: 'coastal',
         timeMode: 'day',
         weatherMode: 'clear',
-        laps: 3,
+        raceType: 'feature',
+        laps: 9,
         objectives: objectives('B', [{ kind: 'podium' }, { kind: 'clean' }]),
       },
       {
         id: 'b-gt-r2',
-        name: 'Round 2 · Neon Sprint',
+        name: 'Round 2 · Neon National',
         envId: 'neon',
         timeMode: 'night',
         weatherMode: 'clear',
-        laps: 3,
+        raceType: 'feature',
+        laps: 10,
         objectives: objectives('B', [{ kind: 'lap' }, { kind: 'rival', rivalId: 'aggressive' }]),
       },
       {
         id: 'b-gt-r3',
-        name: 'Round 3 · Alpine Sprint',
+        name: 'Round 3 · Alpine National',
         envId: 'mountain',
         timeMode: 'sunset',
         weatherMode: 'clear',
-        laps: 3,
+        raceType: 'feature',
+        laps: 11,
         objectives: objectives('B', [{ kind: 'class', discipline: 'GT' }, { kind: 'clean' }]),
       },
     ],
@@ -538,7 +599,7 @@ const SPECS: ChampionshipSpec[] = [
     short: 'OPEN WHEEL',
     tagline: 'Precision at speed',
     description:
-      'Three grand prix rounds for open-wheel cars. High cornering speeds and a razor-sharp line reward precision. Requires an Open Wheel car of Tier C or higher.',
+      'A five-lap sprint opener at Mountain Pass, then feature grand prix rounds of nine and ten laps for open-wheel cars. High cornering speeds and a razor-sharp line reward precision. Requires an Open Wheel car of Tier C or higher.',
     minVehicleTier: 'C',
     aiVariant: 'OPEN WHEEL',
     rounds: [
@@ -548,7 +609,8 @@ const SPECS: ChampionshipSpec[] = [
         envId: 'mountain',
         timeMode: 'day',
         weatherMode: 'clear',
-        laps: 3,
+        raceType: 'sprint',
+        laps: 5,
         objectives: objectives('B', [{ kind: 'podium' }, { kind: 'lap' }]),
       },
       {
@@ -557,7 +619,8 @@ const SPECS: ChampionshipSpec[] = [
         envId: 'coastal',
         timeMode: 'day',
         weatherMode: 'clear',
-        laps: 3,
+        raceType: 'feature',
+        laps: 9,
         objectives: objectives('B', [{ kind: 'clean' }, { kind: 'rival', rivalId: 'skilled' }]),
       },
       {
@@ -566,7 +629,8 @@ const SPECS: ChampionshipSpec[] = [
         envId: 'neon',
         timeMode: 'night',
         weatherMode: 'clear',
-        laps: 3,
+        raceType: 'feature',
+        laps: 10,
         objectives: objectives('B', [{ kind: 'class', discipline: 'OPEN WHEEL' }, { kind: 'clean' }]),
       },
     ],
@@ -579,7 +643,7 @@ const SPECS: ChampionshipSpec[] = [
     short: 'ENDURANCE 300',
     tagline: 'Long runs, steady hands',
     description:
-      'Three four-lap endurance rounds. Tyre management, consistency and a cool head beat one-lap heroics. Requires an Endurance car.',
+      'Three endurance rounds of fifteen to seventeen laps. Consistency and a cool head beat one-lap heroics. Requires an Endurance car.',
     minVehicleTier: 'D',
     aiVariant: 'ENDURANCE',
     rounds: [
@@ -589,7 +653,8 @@ const SPECS: ChampionshipSpec[] = [
         envId: 'tropical',
         timeMode: 'day',
         weatherMode: 'clear',
-        laps: 4,
+        raceType: 'endurance',
+        laps: 15,
         objectives: objectives('B', [{ kind: 'clean' }, { kind: 'class', discipline: 'ENDURANCE' }]),
       },
       {
@@ -598,7 +663,8 @@ const SPECS: ChampionshipSpec[] = [
         envId: 'desert',
         timeMode: 'sunset',
         weatherMode: 'clear',
-        laps: 4,
+        raceType: 'endurance',
+        laps: 16,
         objectives: objectives('B', [{ kind: 'lap' }, { kind: 'rival', rivalId: 'defensive' }]),
       },
       {
@@ -607,12 +673,14 @@ const SPECS: ChampionshipSpec[] = [
         envId: 'coastal',
         timeMode: 'sunset',
         weatherMode: 'clear',
-        laps: 4,
+        raceType: 'endurance',
+        laps: 17,
         objectives: objectives('B', [{ kind: 'podium' }, { kind: 'clean' }]),
       },
     ],
   },
   // ------------------------------------------------------ A EUROPEAN RACING
+  // GT: Feature 12-15. Open Wheel: one Sprint + Feature 12-14. Endurance: 18-20.
   {
     id: 'a-gt-europe',
     tier: 'A',
@@ -621,7 +689,7 @@ const SPECS: ChampionshipSpec[] = [
     short: 'GT MASTERS',
     tagline: 'Elite GT racing across Europe',
     description:
-      'Three rounds for Tier B or higher GT cars, including a wet Coastal round and a night race in Neon City.',
+      'Three feature rounds of twelve to fifteen laps for Tier B or higher GT cars, including a wet Coastal round and a night race in Neon City.',
     minVehicleTier: 'B',
     aiVariant: 'GT',
     rounds: [
@@ -631,7 +699,8 @@ const SPECS: ChampionshipSpec[] = [
         envId: 'mountain',
         timeMode: 'sunset',
         weatherMode: 'clear',
-        laps: 3,
+        raceType: 'feature',
+        laps: 12,
         objectives: objectives('A', [{ kind: 'podium' }, { kind: 'lap' }]),
       },
       {
@@ -640,7 +709,8 @@ const SPECS: ChampionshipSpec[] = [
         envId: 'coastal',
         timeMode: 'day',
         weatherMode: 'rain',
-        laps: 3,
+        raceType: 'feature',
+        laps: 13,
         objectives: objectives('A', [{ kind: 'clean' }, { kind: 'rival', rivalId: 'aggressive' }]),
       },
       {
@@ -649,8 +719,53 @@ const SPECS: ChampionshipSpec[] = [
         envId: 'neon',
         timeMode: 'night',
         weatherMode: 'clear',
-        laps: 3,
+        raceType: 'feature',
+        laps: 15,
         objectives: objectives('A', [{ kind: 'class', discipline: 'GT' }, { kind: 'clean' }]),
+      },
+    ],
+  },
+  {
+    id: 'a-endurance',
+    tier: 'A',
+    discipline: 'ENDURANCE',
+    title: 'EUROPEAN ENDURANCE CLASSIC',
+    short: 'ENDURANCE CLASSIC',
+    tagline: 'Eighteen to twenty laps of pure concentration',
+    description:
+      'Three endurance rounds of eighteen to twenty laps for Endurance cars of Tier C or higher, from a sunset island start to a night in the desert.',
+    minVehicleTier: 'C',
+    aiVariant: 'ENDURANCE',
+    rounds: [
+      {
+        id: 'a-end-r1',
+        name: 'Round 1 · Island Classic',
+        envId: 'tropical',
+        timeMode: 'sunset',
+        weatherMode: 'clear',
+        raceType: 'endurance',
+        laps: 18,
+        objectives: objectives('A', [{ kind: 'clean' }, { kind: 'class', discipline: 'ENDURANCE' }]),
+      },
+      {
+        id: 'a-end-r2',
+        name: 'Round 2 · Desert Classic',
+        envId: 'desert',
+        timeMode: 'night',
+        weatherMode: 'clear',
+        raceType: 'endurance',
+        laps: 19,
+        objectives: objectives('A', [{ kind: 'lap' }, { kind: 'rival', rivalId: 'defensive' }]),
+      },
+      {
+        id: 'a-end-r3',
+        name: 'Round 3 · Alpine Classic',
+        envId: 'mountain',
+        timeMode: 'day',
+        weatherMode: 'clear',
+        raceType: 'endurance',
+        laps: 20,
+        objectives: objectives('A', [{ kind: 'podium' }, { kind: 'clean' }]),
       },
     ],
   },
@@ -662,7 +777,7 @@ const SPECS: ChampionshipSpec[] = [
     short: 'OPEN WHEEL CUP',
     tagline: 'Downforce, precision and nerve',
     description:
-      'Three fast open-wheel rounds for Tier A or higher machinery. Every braking point and every exit matters.',
+      'A five-lap sprint at Coastal, then feature rounds of twelve and fourteen laps for Tier A or higher machinery. Every braking point and every exit matters.',
     minVehicleTier: 'A',
     aiVariant: 'OPEN WHEEL',
     rounds: [
@@ -672,7 +787,8 @@ const SPECS: ChampionshipSpec[] = [
         envId: 'coastal',
         timeMode: 'day',
         weatherMode: 'clear',
-        laps: 3,
+        raceType: 'sprint',
+        laps: 5,
         objectives: objectives('A', [{ kind: 'podium' }, { kind: 'clean' }]),
       },
       {
@@ -681,7 +797,8 @@ const SPECS: ChampionshipSpec[] = [
         envId: 'mountain',
         timeMode: 'day',
         weatherMode: 'clear',
-        laps: 3,
+        raceType: 'feature',
+        laps: 12,
         objectives: objectives('A', [{ kind: 'lap' }, { kind: 'rival', rivalId: 'skilled' }]),
       },
       {
@@ -690,53 +807,15 @@ const SPECS: ChampionshipSpec[] = [
         envId: 'tropical',
         timeMode: 'sunset',
         weatherMode: 'clear',
-        laps: 3,
+        raceType: 'feature',
+        laps: 14,
         objectives: objectives('A', [{ kind: 'class', discipline: 'OPEN WHEEL' }, { kind: 'clean' }]),
       },
     ],
   },
-  {
-    id: 'a-endurance',
-    tier: 'A',
-    discipline: 'ENDURANCE',
-    title: 'EUROPEAN ENDURANCE CLASSIC',
-    short: 'ENDURANCE CLASSIC',
-    tagline: 'Four laps of pure concentration',
-    description:
-      'Three long-form rounds for Endurance cars of Tier C or higher, from a sunset island start to a night in the desert.',
-    minVehicleTier: 'C',
-    aiVariant: 'ENDURANCE',
-    rounds: [
-      {
-        id: 'a-end-r1',
-        name: 'Round 1 · Island Classic',
-        envId: 'tropical',
-        timeMode: 'sunset',
-        weatherMode: 'clear',
-        laps: 4,
-        objectives: objectives('A', [{ kind: 'clean' }, { kind: 'class', discipline: 'ENDURANCE' }]),
-      },
-      {
-        id: 'a-end-r2',
-        name: 'Round 2 · Desert Classic',
-        envId: 'desert',
-        timeMode: 'night',
-        weatherMode: 'clear',
-        laps: 4,
-        objectives: objectives('A', [{ kind: 'lap' }, { kind: 'rival', rivalId: 'defensive' }]),
-      },
-      {
-        id: 'a-end-r3',
-        name: 'Round 3 · Alpine Classic',
-        envId: 'mountain',
-        timeMode: 'day',
-        weatherMode: 'clear',
-        laps: 4,
-        objectives: objectives('A', [{ kind: 'podium' }, { kind: 'clean' }]),
-      },
-    ],
-  },
   // -------------------------------------------------- S WORLD CHAMPIONSHIP
+  // GT: Feature 15-20 with a 20-lap finale. Open Wheel: one Sprint + Feature 16-20.
+  // Endurance: Endurance 20-25 with the 25-lap World 24 Final.
   {
     id: 's-gt-world',
     tier: 'S',
@@ -745,7 +824,7 @@ const SPECS: ChampionshipSpec[] = [
     short: 'GT WORLD',
     tagline: 'The GT crown of APEX RUSH',
     description:
-      'Four-lap world championship rounds for GT cars of Tier A or higher, with a night rain race in Neon City. Win it to unlock the Sovereign S.',
+      'Three world feature rounds of fifteen to twenty laps for GT cars of Tier A or higher, with a night rain race in Neon City and a twenty-lap finale. Win it to unlock the Sovereign S.',
     minVehicleTier: 'A',
     aiVariant: 'GT',
     rounds: [
@@ -755,7 +834,8 @@ const SPECS: ChampionshipSpec[] = [
         envId: 'coastal',
         timeMode: 'day',
         weatherMode: 'clear',
-        laps: 4,
+        raceType: 'feature',
+        laps: 15,
         objectives: objectives('S', [{ kind: 'podium' }, { kind: 'lap' }]),
       },
       {
@@ -764,7 +844,8 @@ const SPECS: ChampionshipSpec[] = [
         envId: 'neon',
         timeMode: 'night',
         weatherMode: 'rain',
-        laps: 4,
+        raceType: 'feature',
+        laps: 18,
         objectives: objectives('S', [{ kind: 'clean' }, { kind: 'rival', rivalId: 'aggressive' }]),
       },
       {
@@ -773,7 +854,8 @@ const SPECS: ChampionshipSpec[] = [
         envId: 'mountain',
         timeMode: 'sunset',
         weatherMode: 'clear',
-        laps: 4,
+        raceType: 'feature',
+        laps: 20,
         objectives: objectives('S', [{ kind: 'class', discipline: 'GT' }, { kind: 'clean' }]),
       },
     ],
@@ -786,7 +868,7 @@ const SPECS: ChampionshipSpec[] = [
     short: 'WORLD OPEN WHEEL',
     tagline: 'The fastest titles in APEX RUSH',
     description:
-      'Three world grand prix rounds for Open Wheel cars of Tier A or higher. Win the title to unlock the APEX GP.',
+      'A five-lap sprint at Alpine, then two feature grand prix rounds of sixteen and twenty laps for Open Wheel cars of Tier A or higher. Win the title to unlock the APEX GP.',
     minVehicleTier: 'A',
     aiVariant: 'OPEN WHEEL',
     rounds: [
@@ -796,7 +878,8 @@ const SPECS: ChampionshipSpec[] = [
         envId: 'mountain',
         timeMode: 'day',
         weatherMode: 'clear',
-        laps: 4,
+        raceType: 'sprint',
+        laps: 5,
         objectives: objectives('S', [{ kind: 'podium' }, { kind: 'clean' }]),
       },
       {
@@ -805,7 +888,8 @@ const SPECS: ChampionshipSpec[] = [
         envId: 'coastal',
         timeMode: 'sunset',
         weatherMode: 'clear',
-        laps: 4,
+        raceType: 'feature',
+        laps: 16,
         objectives: objectives('S', [{ kind: 'lap' }, { kind: 'rival', rivalId: 'skilled' }]),
       },
       {
@@ -814,7 +898,8 @@ const SPECS: ChampionshipSpec[] = [
         envId: 'tropical',
         timeMode: 'day',
         weatherMode: 'clear',
-        laps: 4,
+        raceType: 'feature',
+        laps: 20,
         objectives: objectives('S', [{ kind: 'class', discipline: 'OPEN WHEEL' }, { kind: 'clean' }]),
       },
     ],
@@ -827,7 +912,7 @@ const SPECS: ChampionshipSpec[] = [
     short: '24H WORLD FINAL',
     tagline: 'The ultimate test of stamina',
     description:
-      'A compact four-lap world final for Endurance cars of Tier B or higher, run from tropical night to the neon city. Win it to unlock the Sovereign 24.',
+      'Three endurance rounds of twenty, twenty-two and twenty-five laps for Endurance cars of Tier B or higher, run from tropical night to a 25-lap finale in the neon city. Win it to unlock the Sovereign 24.',
     minVehicleTier: 'B',
     aiVariant: 'ENDURANCE',
     rounds: [
@@ -837,7 +922,8 @@ const SPECS: ChampionshipSpec[] = [
         envId: 'tropical',
         timeMode: 'night',
         weatherMode: 'clear',
-        laps: 4,
+        raceType: 'endurance',
+        laps: 20,
         objectives: objectives('S', [{ kind: 'clean' }, { kind: 'class', discipline: 'ENDURANCE' }]),
       },
       {
@@ -846,7 +932,8 @@ const SPECS: ChampionshipSpec[] = [
         envId: 'desert',
         timeMode: 'sunset',
         weatherMode: 'clear',
-        laps: 4,
+        raceType: 'endurance',
+        laps: 22,
         objectives: objectives('S', [{ kind: 'lap' }, { kind: 'rival', rivalId: 'defensive' }]),
       },
       {
@@ -855,7 +942,8 @@ const SPECS: ChampionshipSpec[] = [
         envId: 'neon',
         timeMode: 'night',
         weatherMode: 'clear',
-        laps: 4,
+        raceType: 'endurance',
+        laps: 25,
         objectives: objectives('S', [{ kind: 'podium' }, { kind: 'class', discipline: 'ENDURANCE' }]),
       },
     ],
@@ -882,6 +970,31 @@ export const CAREER_CHAMPIONSHIPS: readonly CareerChampionship[] = SPECS.map((sp
     rounds,
   }
 })
+
+/**
+ * Reward distance factor. Race credits and XP scale with the laps of the
+ * event: factor = laps / CAREER_REWARD_REFERENCE_LAPS[tier].
+ *
+ * The reference is the mean lap count of the tier's own calendar, so one
+ * clean pass through a tier pays the same total as before the distance
+ * increase (objectives and championship bonuses are unchanged), while inside
+ * a tier a longer race pays more than a shorter one: a Sprint pays less than
+ * a Feature, an Endurance round pays more.
+ */
+export const CAREER_REWARD_REFERENCE_LAPS: Record<CareerTier, number> = (() => {
+  const out = {} as Record<CareerTier, number>
+  for (const tier of CAREER_TIER_ORDER) {
+    const rounds = CAREER_CHAMPIONSHIPS.filter((c) => c.tier === tier).flatMap((c) => c.rounds)
+    out[tier] = rounds.reduce((sum, r) => sum + r.laps, 0) / Math.max(1, rounds.length)
+  }
+  return out
+})()
+
+/** Total laps of one championship (used to compare formats). */
+export function championshipLapSummary(championship: CareerChampionship): string {
+  const types = [...new Set(championship.rounds.map((r) => r.raceType))]
+  return `${championshipLaps(championship)} LAPS · ${types.map((t) => raceTypeLabel(t)).join(' / ')}`
+}
 
 const champById = new Map(CAREER_CHAMPIONSHIPS.map((c) => [c.id, c]))
 const eventById = new Map<string, { event: CareerRound; championship: CareerChampionship }>()

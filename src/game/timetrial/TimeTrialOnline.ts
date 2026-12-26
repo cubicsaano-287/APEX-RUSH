@@ -1,4 +1,5 @@
 import { ONLINE_DISCIPLINES, ONLINE_TIERS } from '../../online/catalog'
+import { challengeFilters, getSeasonStatus, type SeasonStatus, type SeasonWeek } from '../../online/season'
 import type {
   GlobalLeaderboardResponse,
   GlobalStandingEntry,
@@ -8,19 +9,25 @@ import type {
   WorldRecordInfo,
 } from '../../online/types'
 import { getSave } from '../menu/save'
-import { formatGapMs, formatLapMs } from './circuits'
+import { CIRCUITS, formatGapMs, formatLapMs, getCircuit } from './circuits'
 import {
   OnlineError,
+  MAX_FAVOURITE_RIVALS,
+  addFavouriteRival,
   clearRivalSelection,
   downloadGhost,
   ensureOnlineIdentity,
   fetchGlobalLeaderboard,
   fetchLeaderboard,
   formatRecordDate,
+  getCachedGhost,
+  getFavouriteRivals,
   getOnlineIdentity,
   getRivalSelection,
+  isFavouriteRival,
   peekGlobalLeaderboard,
   peekLeaderboard,
+  removeFavouriteRival,
   setRivalSelection,
 } from './online'
 
@@ -31,6 +38,13 @@ export interface OnlinePanelContext {
   onBoardUpdated(): void
   onRivalChanged(): void
   cue?: (sound: 'click' | 'confirm' | 'back') => void
+  /**
+   * 'timetrial' (default): the Time Trial screen owns the circuit choice.
+   * 'standalone': the panel (main menu hub) shows its own circuit picker.
+   */
+  mode?: 'timetrial' | 'standalone'
+  /** Circuit list for the standalone picker. Defaults to all game circuits. */
+  circuits?: ReadonlyArray<{ id: string; name: string; short: string }>
 }
 
 type Tab = 'circuit' | 'global'
@@ -71,9 +85,12 @@ export class OnlinePanel {
   private noticeTone = 'info'
   private busyRecordId: number | null = null
   private seq = 0
+  /** Circuit chosen inside the standalone hub picker, or null for the default. */
+  private standaloneCircuitId: string | null = null
 
   /** Mount the panel into a fresh host element and start loading. */
   mount(host: HTMLElement, ctx: OnlinePanelContext): void {
+    if (this.host && this.host !== host) this.host.removeEventListener('click', this.onClick)
     this.host = host
     this.ctx = ctx
     this.notice = ''
@@ -81,10 +98,37 @@ export class OnlinePanel {
     this.busyRecordId = null
     this.error = ''
     this.stale = false
+    this.standaloneCircuitId = null
     host.addEventListener('click', this.onClick)
     this.showCached()
     this.render()
     void this.load(false)
+  }
+
+  /** Detach the panel (host hides or closes). The next mount loads again. */
+  unmount(): void {
+    if (this.host) this.host.removeEventListener('click', this.onClick)
+    this.host = null
+    this.ctx = null
+    this.seq += 1
+    this.loading = false
+  }
+
+  /** Circuit shown by the panel: Time Trial selection or the hub picker. */
+  private activeCircuitId(): string {
+    const ctx = this.ctx
+    if (!ctx) return ''
+    if (ctx.mode === 'standalone') {
+      const list = ctx.circuits && ctx.circuits.length > 0 ? ctx.circuits : CIRCUITS
+      if (this.standaloneCircuitId && list.some((c) => c.id === this.standaloneCircuitId)) return this.standaloneCircuitId
+      return list[0]?.id ?? ctx.getCircuitId()
+    }
+    return ctx.getCircuitId()
+  }
+
+  /** True when the panel owns the circuit picker (main menu hub). */
+  private isStandalone(): boolean {
+    return this.ctx?.mode === 'standalone'
   }
 
   /** Show fresh cached data immediately, then refresh from the network. */
@@ -112,7 +156,7 @@ export class OnlinePanel {
   }
 
   private query(): { circuitId: string; discipline: string; tier: string } {
-    return { circuitId: this.ctx?.getCircuitId() ?? '', discipline: this.discipline, tier: this.tier }
+    return { circuitId: this.activeCircuitId(), discipline: this.discipline, tier: this.tier }
   }
 
   /** Load the active tab. Keeps cached data and marks it stale when offline. */
@@ -202,14 +246,145 @@ export class OnlinePanel {
       if (Number.isFinite(id)) void this.challenge(id)
       return
     }
+    if (action === 'circuit') {
+      if (!this.isStandalone()) return
+      const v = target.dataset.value ?? ''
+      const list = this.ctx.circuits && this.ctx.circuits.length > 0 ? this.ctx.circuits : CIRCUITS
+      if (!list.some((c) => c.id === v)) return
+      this.standaloneCircuitId = v
+      this.notice = ''
+      this.ctx.cue?.('click')
+      this.showCached()
+      this.render()
+      void this.load(false)
+      return
+    }
+    if (action === 'featured') {
+      if (!this.isStandalone()) return
+      const week = this.featuredWeek()
+      if (!week) return
+      const f = challengeFilters(week.challenge)
+      this.standaloneCircuitId = week.circuitId
+      this.tab = 'circuit'
+      this.discipline = f.discipline
+      this.tier = f.tier
+      this.notice = `FEATURED BOARD · ${week.title} · WEEK ${week.week}`
+      this.noticeTone = 'info'
+      this.ctx.cue?.('click')
+      this.showCached()
+      this.render()
+      void this.load(false)
+      return
+    }
     if (action === 'clear-rival') {
-      clearRivalSelection(this.ctx.getCircuitId())
+      clearRivalSelection(this.activeCircuitId())
       this.notice = 'RIVAL GHOST CLEARED · YOUR PB GHOST WILL BE USED'
       this.noticeTone = 'info'
       this.ctx.cue?.('back')
       this.ctx.onRivalChanged()
       this.render()
+      return
     }
+    if (action === 'favourite') {
+      const id = Number(target.dataset.recordId)
+      if (Number.isFinite(id)) void this.toggleFavourite(id)
+      return
+    }
+    if (action === 'remove-fav') {
+      const id = Number(target.dataset.recordId)
+      if (!Number.isFinite(id)) return
+      const circuitId = this.activeCircuitId()
+      removeFavouriteRival(circuitId, id)
+      this.notice = 'FAVOURITE REMOVED'
+      this.noticeTone = 'info'
+      this.ctx.cue?.('back')
+      this.render()
+      return
+    }
+    if (action === 'race-fav') {
+      const id = Number(target.dataset.recordId)
+      if (Number.isFinite(id)) void this.raceFavourite(id)
+      return
+    }
+  }
+
+  /** The season week shown in the banner: the active week, else the next one. */
+  private featuredWeek(): SeasonWeek | null {
+    const status: SeasonStatus = getSeasonStatus(Date.now())
+    return status.current ?? status.next
+  }
+
+  private seasonBanner(): string {
+    const status = getSeasonStatus(Date.now())
+    const week = status.current ?? status.next
+    const circuit = week ? getCircuit(week.circuitId) : undefined
+    let flag = 'SEASON 1'
+    let text = ''
+    if (status.phase === 'upcoming' && status.next) {
+      flag = `SEASON 1 · STARTS ${formatRecordDate(status.startsAt)}`
+      text = `WEEK 1 PREVIEW · ${circuit?.name ?? status.next.circuitId.toUpperCase()} · ${status.next.title} · ${status.next.challenge.label}`
+    } else if (status.phase === 'active' && status.current) {
+      flag = `SEASON 1 · WEEK ${status.current.week}/${status.totalWeeks} · FEATURED CIRCUIT`
+      text = `${circuit?.name ?? status.current.circuitId.toUpperCase()} · ${status.current.title} · ${status.current.challenge.label}`
+    } else {
+      flag = 'SEASON 1 · COMPLETE'
+      text = 'The opening season has finished. All circuit boards stay open.'
+    }
+    const open =
+      this.isStandalone() && week
+        ? `<button type="button" class="tt-online-season-btn" data-online-action="featured">OPEN FEATURED BOARD</button>`
+        : ''
+    return `
+      <div class="tt-online-season" data-online-season="${esc(status.phase)}">
+        <div class="tt-online-season-body">
+          <span class="tt-online-season-flag">${esc(flag)}</span>
+          <b>${esc(text)}</b>
+          <em>${esc(status.rewardsNote)}</em>
+        </div>
+        ${open}
+      </div>`
+  }
+
+  private circuitPicker(): string {
+    if (!this.isStandalone()) return ''
+    const ctx = this.ctx
+    if (!ctx) return ''
+    const list = ctx.circuits && ctx.circuits.length > 0 ? ctx.circuits : CIRCUITS
+    const active = this.activeCircuitId()
+    const pills = list
+      .map(
+        (c) =>
+          `<button type="button" class="tt-pill${c.id === active ? ' is-on' : ''}" aria-pressed="${c.id === active}" data-online-action="circuit" data-value="${esc(c.id)}">${esc(c.short || c.name)}</button>`,
+      )
+      .join('')
+    return `<div class="tt-online-filter tt-online-circuitpick" role="group" aria-label="Circuit"><span class="tt-online-filter-label">CIRCUIT</span><div class="tt-pills">${pills}</div></div>`
+  }
+
+  private favouritesStrip(circuitId: string): string {
+    const favs = getFavouriteRivals(circuitId)
+    if (favs.length === 0) return ''
+    const rivalId = getRivalSelection(circuitId)?.recordId ?? null
+    const rows = favs
+      .map((r) => {
+        const isRival = rivalId === r.recordId
+        const busy = this.busyRecordId === r.recordId
+        const cached = !!getCachedGhost(r.recordId)
+        return `
+          <div class="tt-online-fav${isRival ? ' is-rival' : ''}" data-favourite="${r.recordId}">
+            <span class="tt-online-fav-star" aria-hidden="true">★</span>
+            <b>${esc(r.playerName)}</b>
+            <span class="tt-online-fav-time">${formatLapMs(r.lapMs)}</span>
+            <span class="tt-online-fav-car">${esc(r.vehicleName)} · ${esc(formatRecordDate(r.date))}${cached ? '' : ' · NEEDS DOWNLOAD'}</span>
+            <button type="button" class="tt-online-challenge${isRival ? ' is-rival' : ''}" data-online-action="race-fav" data-record-id="${r.recordId}" ${busy ? 'disabled' : ''}>${busy ? 'LOADING…' : isRival ? 'RACING ✓' : 'RACE THIS GHOST'}</button>
+            <button type="button" class="tt-online-clear" data-online-action="remove-fav" data-record-id="${r.recordId}" ${busy ? 'disabled' : ''}>REMOVE</button>
+          </div>`
+      })
+      .join('')
+    return `
+      <div class="tt-online-favs" data-online-favourites="${favs.length}">
+        <div class="tt-online-favs-head"><span>SAVED RIVAL GHOSTS</span><em>${favs.length}/${MAX_FAVOURITE_RIVALS} · KEPT FOR OFFLINE RACING</em></div>
+        ${rows}
+      </div>`
   }
 
   /** Download one rival ghost, cache it, and store it as this circuit's rival. */
@@ -217,7 +392,8 @@ export class OnlinePanel {
     const ctx = this.ctx
     if (!ctx || this.busyRecordId !== null) return
     const data = this.circuitData
-    if (!data || data.circuitId !== ctx.getCircuitId()) return
+    const circuitId = this.activeCircuitId()
+    if (!data || data.circuitId !== circuitId) return
     const entry = data.entries.find((e) => e.recordId === recordId)
     if (!entry) return
     this.busyRecordId = recordId
@@ -238,6 +414,96 @@ export class OnlinePanel {
       }
       setRivalSelection(rival)
       this.notice = `RIVAL GHOST READY · ${entry.playerName.toUpperCase()} · ${formatLapMs(entry.lapMs)}`
+      this.noticeTone = 'ok'
+      ctx.cue?.('confirm')
+      ctx.onRivalChanged()
+    } catch (err) {
+      const e = err instanceof OnlineError ? err : null
+      this.notice = `GHOST DOWNLOAD FAILED · ${(e?.message ?? 'Try again later.').toUpperCase()}`
+      this.noticeTone = 'warn'
+      ctx.cue?.('back')
+    } finally {
+      this.busyRecordId = null
+      this.render()
+    }
+  }
+
+  /** Save or remove one leaderboard ghost in the favourites list. */
+  private async toggleFavourite(recordId: number): Promise<void> {
+    const ctx = this.ctx
+    if (!ctx || this.busyRecordId !== null) return
+    const circuitId = this.activeCircuitId()
+    if (isFavouriteRival(circuitId, recordId)) {
+      removeFavouriteRival(circuitId, recordId)
+      this.notice = 'FAVOURITE REMOVED'
+      this.noticeTone = 'info'
+      ctx.cue?.('back')
+      this.render()
+      return
+    }
+    const data = this.circuitData
+    if (!data || data.circuitId !== circuitId) return
+    const entry = data.entries.find((e) => e.recordId === recordId)
+    if (!entry) return
+    if (getFavouriteRivals(circuitId).length >= MAX_FAVOURITE_RIVALS) {
+      this.notice = `FAVOURITES FULL · REMOVE ONE OF YOUR ${MAX_FAVOURITE_RIVALS} SAVED GHOSTS FIRST`
+      this.noticeTone = 'warn'
+      ctx.cue?.('back')
+      this.render()
+      return
+    }
+    this.busyRecordId = recordId
+    this.notice = ''
+    ctx.cue?.('click')
+    this.render()
+    try {
+      await downloadGhost(recordId)
+      const rival: RivalSelection = {
+        recordId: entry.recordId,
+        circuitId,
+        vehicleId: entry.vehicleId,
+        vehicleName: entry.vehicleName,
+        playerName: entry.playerName,
+        lapMs: entry.lapMs,
+        sectors: entry.sectors,
+        date: entry.date,
+      }
+      if (addFavouriteRival(rival)) {
+        this.notice = `FAVOURITE SAVED · ${entry.playerName.toUpperCase()} · ${formatLapMs(entry.lapMs)} · READY OFFLINE`
+        this.noticeTone = 'ok'
+        ctx.cue?.('confirm')
+        ctx.onRivalChanged()
+      } else {
+        this.notice = 'FAVOURITE NOT SAVED · LIST FULL'
+        this.noticeTone = 'warn'
+      }
+    } catch (err) {
+      const e = err instanceof OnlineError ? err : null
+      this.notice = `GHOST DOWNLOAD FAILED · ${(e?.message ?? 'Try again later.').toUpperCase()}`
+      this.noticeTone = 'warn'
+      ctx.cue?.('back')
+    } finally {
+      this.busyRecordId = null
+      this.render()
+    }
+  }
+
+  /** Make a saved favourite the active rival for this circuit. */
+  private async raceFavourite(recordId: number): Promise<void> {
+    const ctx = this.ctx
+    if (!ctx || this.busyRecordId !== null) return
+    const circuitId = this.activeCircuitId()
+    const fav = getFavouriteRivals(circuitId).find((r) => r.recordId === recordId)
+    if (!fav) return
+    this.busyRecordId = recordId
+    this.notice = ''
+    ctx.cue?.('click')
+    this.render()
+    try {
+      // Favourites keep their ghost in the local cache; download again if it was evicted.
+      await downloadGhost(recordId)
+      setRivalSelection(fav)
+      this.notice = `RIVAL GHOST READY · ${fav.playerName.toUpperCase()} · ${formatLapMs(fav.lapMs)}`
       this.noticeTone = 'ok'
       ctx.cue?.('confirm')
       ctx.onRivalChanged()
@@ -295,10 +561,11 @@ export class OnlinePanel {
       </div>`
   }
 
-  private circuitRow(e: LeaderboardEntry, rivalId: number | null): string {
+  private circuitRow(e: LeaderboardEntry, rivalId: number | null, circuitId: string): string {
     const mine = !!this.circuitData?.personal && this.circuitData.personal.entry.recordId === e.recordId
     const isRival = rivalId === e.recordId
     const busy = this.busyRecordId === e.recordId
+    const isFav = isFavouriteRival(circuitId, e.recordId)
     return `
       <tr class="tt-online-row${mine ? ' is-me' : ''}${isRival ? ' is-rival' : ''}" data-online-row="${e.recordId}" data-rank="${e.rank}">
         <td class="tt-td-num tt-online-rank">${e.rank}</td>
@@ -307,6 +574,7 @@ export class OnlinePanel {
         <td class="tt-online-car">${esc(e.vehicleName)}<small>TIER ${esc(e.vehicleTier)} · ${esc(e.vehicleDiscipline)}${e.tune > 0 ? ` · TUNE ${e.tune}` : ''}</small></td>
         <td class="tt-online-date">${esc(formatRecordDate(e.date))}</td>
         <td class="tt-online-act">
+          <button type="button" class="tt-online-fav-btn${isFav ? ' is-on' : ''}" data-online-action="favourite" data-record-id="${e.recordId}" aria-pressed="${isFav}" title="${isFav ? 'Remove from favourite rival ghosts' : 'Save as favourite rival ghost'}">${isFav ? '★' : '☆'}</button>
           <button type="button" class="tt-online-challenge${isRival ? ' is-rival' : ''}" data-online-action="challenge" data-record-id="${e.recordId}" ${busy ? 'disabled' : ''}>
             ${busy ? 'LOADING…' : isRival ? 'RIVAL ✓' : 'CHALLENGE'}
           </button>
@@ -341,7 +609,7 @@ export class OnlinePanel {
     } else if (data.entries.length === 0) {
       body = `<div class="tt-online-empty" data-online-state="empty">NO VERIFIED RECORDS IN THIS CATEGORY YET.<br/><span>Set a valid lap with the ghost on and upload it to open the board.</span></div>`
     } else {
-      const rows = data.entries.map((e) => this.circuitRow(e, rivalId)).join('')
+      const rows = data.entries.map((e) => this.circuitRow(e, rivalId, circuitId)).join('')
       body = `
         <div class="tt-online-tablewrap">
           <table class="tt-table tt-online-table" data-online-table="circuit">
@@ -381,8 +649,11 @@ export class OnlinePanel {
 
     return `
       ${this.banner()}
+      ${this.circuitPicker()}
       ${filters}
+      ${this.seasonBanner()}
       ${this.rivalStrip(circuitId)}
+      ${this.favouritesStrip(circuitId)}
       ${wrHtml}
       <div class="tt-online-meta" data-online-state="${data ? 'ready' : this.error ? 'offline' : 'loading'}">
         ${data ? `${data.total} RANKED LAP${data.total === 1 ? '' : 'S'} · ${esc(this.filterLabel())} · ${this.loading ? 'UPDATING…' : 'UPDATED ' + esc(timeAgo(data.updatedAt))}` : this.error ? 'NO CACHED RANKINGS FOR THIS BOARD' : 'CONNECTING TO THE ONLINE SERVICE…'}
@@ -473,7 +744,7 @@ export class OnlinePanel {
     const ctx = this.ctx
     if (!host || !ctx) return
     if (!host.isConnected) return
-    const circuitId = ctx.getCircuitId()
+    const circuitId = this.activeCircuitId()
     const isCircuit = this.tab === 'circuit'
     host.innerHTML = `
       <div class="tt-online-head">

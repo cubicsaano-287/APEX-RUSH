@@ -3,6 +3,7 @@ import { getVehicleDefinition, isVehicleId, requireVehicleDefinition } from '../
 import type { VehicleDefinition } from '../vehicles/types'
 import {
   CAREER_REWARDS,
+  CAREER_REWARD_REFERENCE_LAPS,
   CAREER_TIER_ORDER,
   REPLAY_REWARD_MULTIPLIER,
   RIVAL_PROFILES,
@@ -36,6 +37,7 @@ import type {
   CareerChampionship,
   CareerObjective,
   CareerRaceConfig,
+  CareerRaceType,
   CareerRound,
   CareerTier,
 } from './types'
@@ -69,13 +71,29 @@ export function getChampionshipStandings(
 
 // ------------------------------------------------------------------ rewards
 
-/** Full (non-replay) race reward for a finishing position. */
-export function getPositionReward(tier: CareerTier, position: number): { credits: number; xp: number } {
+/**
+ * Race-distance reward factor: race credits and XP scale with the lap count of
+ * the event. 1.0 is the tier's average race; a Sprint pays less, a Feature or
+ * Endurance round pays more. See CAREER_REWARD_REFERENCE_LAPS in catalog.ts.
+ */
+export function raceDistanceFactor(tier: CareerTier, laps: number): number {
+  const ref = CAREER_REWARD_REFERENCE_LAPS[tier] ?? 1
+  const l = Number.isFinite(laps) && laps > 0 ? laps : ref
+  return Math.max(0.25, Math.min(2.5, l / ref))
+}
+
+/** Full (non-replay) race reward for a finishing position and race distance. */
+export function getPositionReward(
+  tier: CareerTier,
+  position: number,
+  laps: number = CAREER_REWARD_REFERENCE_LAPS[tier],
+): { credits: number; xp: number } {
   const table = CAREER_REWARDS[tier]
   const i = Math.max(0, Math.min(table.positionCredits.length - 1, Math.round(position) - 1))
+  const factor = raceDistanceFactor(tier, laps)
   return {
-    credits: table.raceCredits + (table.positionCredits[i] ?? 0),
-    xp: table.raceXp + (table.positionXp[i] ?? 0),
+    credits: Math.round((table.raceCredits + (table.positionCredits[i] ?? 0)) * factor),
+    xp: Math.round((table.raceXp + (table.positionXp[i] ?? 0)) * factor),
   }
 }
 
@@ -198,7 +216,7 @@ export function getEventEntryStatus(
     entryLabel: ok ? (isReplay ? 'REPLAY RACE' : 'ENTER RACE') : 'LOCKED',
     rewardNote: isReplay
       ? `Replay: ${Math.round(REPLAY_REWARD_MULTIPLIER * 100)}% race credits and XP. Championship points count only if this result beats your stored best.`
-      : 'Full race rewards and championship points.',
+      : `Full race rewards and championship points. Race rewards scale with distance: ${event.laps} laps pay ${Math.round(raceDistanceFactor(champ.tier, event.laps) * 100)}% of the tier ${champ.tier} average race.`,
     championshipProgress: { roundsCompleted: completed, totalRounds: total, pct: total > 0 ? Math.round((completed / total) * 100) : 0 },
   }
 }
@@ -229,6 +247,7 @@ export function prepareCareerRace(
     eventId: event.id,
     envId: event.envId,
     totalLaps: event.laps,
+    raceType: event.raceType,
     timeMode: event.timeMode,
     weatherMode: event.weatherMode,
     ai: { ...champ.ai },
@@ -274,6 +293,7 @@ export interface CareerRoundSummary {
   tier: CareerTier
   round: number
   totalRounds: number
+  raceType: CareerRaceType
   laps: number
   position: number
   points: number
@@ -497,9 +517,11 @@ export function recordCareerRound(outcome: CareerRaceOutcome): CareerRoundSummar
 
   const table = CAREER_REWARDS[champ.tier]
   const multiplier = isReplay ? REPLAY_REWARD_MULTIPLIER : 1
+  // Longer races pay more: race credits and XP follow the event distance.
+  const distanceFactor = raceDistanceFactor(champ.tier, event.laps)
   const idx = Math.max(0, Math.min(table.positionCredits.length - 1, position - 1))
-  const raceCredits = Math.round((table.raceCredits + (table.positionCredits[idx] ?? 0)) * multiplier)
-  const raceXp = Math.round((table.raceXp + (table.positionXp[idx] ?? 0)) * multiplier)
+  const raceCredits = Math.round((table.raceCredits + (table.positionCredits[idx] ?? 0)) * distanceFactor * multiplier)
+  const raceXp = Math.round((table.raceXp + (table.positionXp[idx] ?? 0)) * distanceFactor * multiplier)
   const totalCredits = raceCredits + objectiveCredits + bonus.credits
   const totalXp = raceXp + objectiveXp + bonus.xp
 
@@ -537,6 +559,7 @@ export function recordCareerRound(outcome: CareerRaceOutcome): CareerRoundSummar
     tier: champ.tier,
     round: event.round,
     totalRounds: champ.rounds.length,
+    raceType: event.raceType,
     laps: event.laps,
     position,
     points,

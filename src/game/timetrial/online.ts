@@ -32,8 +32,12 @@ const SUBMITTED_KEY = 'apex-rush.tt.submitted.v1'
 
 const LB_CACHE_TTL_MS = 60_000
 const GHOST_CACHE_TTL_MS = 7 * 24 * 3_600_000
-const MAX_CACHED_GHOSTS = 3
+/** Enough cached ghosts for the active rival plus a full set of favourites. */
+const MAX_CACHED_GHOSTS = 8
 const MAX_SUBMITTED = 64
+const FAVOURITES_KEY = 'apex-rush.tt.favourites.v1'
+/** Favourite rival ghosts kept per circuit. */
+export const MAX_FAVOURITE_RIVALS = 8
 
 /** Error raised by online calls; `code` is 'OFFLINE' for network failures. */
 export class OnlineError extends Error {
@@ -428,6 +432,81 @@ export function clearRivalSelection(circuitId: string): void {
   if (!(circuitId in all)) return
   delete all[circuitId]
   writeJson(RIVAL_KEY, all)
+}
+
+// -------------------------------------------------------------- favourites
+
+function isRivalShape(circuitId: string, r: unknown): r is RivalSelection {
+  if (!r || typeof r !== 'object') return false
+  const x = r as Record<string, unknown>
+  if (typeof x.recordId !== 'number' || !Number.isFinite(x.recordId)) return false
+  if (x.circuitId !== circuitId) return false
+  if (typeof x.playerName !== 'string' || typeof x.vehicleId !== 'string' || typeof x.vehicleName !== 'string') return false
+  if (typeof x.lapMs !== 'number' || !Number.isFinite(x.lapMs) || x.lapMs <= 0) return false
+  if (typeof x.date !== 'number' || !Number.isFinite(x.date)) return false
+  if (x.sectors !== null && x.sectors !== undefined) {
+    if (!Array.isArray(x.sectors) || x.sectors.length !== 3 || !x.sectors.every((v) => typeof v === 'number' && Number.isFinite(v))) return false
+  }
+  return true
+}
+
+function readFavourites(): Record<string, RivalSelection[]> {
+  const raw = readJson<Record<string, unknown> | null>(FAVOURITES_KEY, null)
+  const out: Record<string, RivalSelection[]> = {}
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out
+  for (const [circuitId, list] of Object.entries(raw)) {
+    if (!Array.isArray(list)) continue
+    const clean: RivalSelection[] = []
+    for (const item of list) {
+      if (!isRivalShape(circuitId, item)) continue
+      if (clean.some((r) => r.recordId === item.recordId)) continue
+      clean.push(item)
+      if (clean.length >= MAX_FAVOURITE_RIVALS) break
+    }
+    if (clean.length > 0) out[circuitId] = clean
+  }
+  return out
+}
+
+/** Saved favourite rival ghosts for one circuit (newest first). */
+export function getFavouriteRivals(circuitId: string): RivalSelection[] {
+  return readFavourites()[circuitId] ?? []
+}
+
+export function isFavouriteRival(circuitId: string, recordId: number): boolean {
+  return getFavouriteRivals(circuitId).some((r) => r.recordId === recordId)
+}
+
+/**
+ * Save a rival ghost to the favourites list for its circuit. The caller
+ * downloads the ghost first (so it is cached for offline use). Returns false
+ * when the record is invalid or the list for that circuit is full.
+ */
+export function addFavouriteRival(rival: RivalSelection): boolean {
+  if (!isRivalShape(rival.circuitId, rival)) return false
+  const all = readFavourites()
+  const list = (all[rival.circuitId] ?? []).filter((r) => r.recordId !== rival.recordId)
+  if (list.length >= MAX_FAVOURITE_RIVALS) return false
+  list.unshift({ ...rival, sectors: rival.sectors ?? null })
+  all[rival.circuitId] = list
+  writeJson(FAVOURITES_KEY, all)
+  return true
+}
+
+/** Remove one favourite rival for a circuit. The active rival is unchanged. */
+export function removeFavouriteRival(circuitId: string, recordId: number): void {
+  const all = readFavourites()
+  const list = all[circuitId]
+  if (!list) return
+  const next = list.filter((r) => r.recordId !== recordId)
+  if (next.length === 0) delete all[circuitId]
+  else all[circuitId] = next
+  writeJson(FAVOURITES_KEY, all)
+}
+
+/** Drop every favourite (used by tests). */
+export function clearFavouriteRivals(): void {
+  removeKey(FAVOURITES_KEY)
 }
 
 // ------------------------------------------------------------- submission
