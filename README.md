@@ -64,7 +64,12 @@ The project is still evolving. Check the game build and release notes for the ex
 - [TypeScript](https://www.typescriptlang.org/) — application logic.
 - [Vite](https://vite.dev/) — development server and build tooling.
 
-## Run locally
+## How To Play
+
+1) Go to apex-rush.freebuff.site for the latest published release (can be outdated).
+
+
+2) Run locally on your browser using Vite (latest updated code and game).
 
 You will need a recent version of [Node.js](https://nodejs.org/).
 
