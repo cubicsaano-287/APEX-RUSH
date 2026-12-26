@@ -4,6 +4,8 @@
 
 APEX RUSH is an independently developed 3D browser racing game built around accessible racing, vehicle progression and a growing range of circuits and environments.
 
+> **Public alpha (v1.0.0-alpha):** APEX RUSH is in public alpha. Career Mode, Endless Drive and Time Trial are playable, but some features, balance and presentation may still be refined. Save data can change between alpha builds. Please read the [Public Alpha Notes](docs/PUBLIC-ALPHA.md) and the [Known Issues and Limitations](docs/release/KNOWN-ISSUES.md) before you play.
+>
 > **Development status:** APEX RUSH is an actively developed project. Features and content may change between builds. Screenshots in this repository show the development build captured for this README and should not be taken as a guarantee that every feature is final.
 
 ## Screenshots

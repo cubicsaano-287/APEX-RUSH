@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { CarModel } from '../CarModel'
+import { ensureImportedModelForVehicle, isImportedModelReady } from '../vehicle/ImportedCar'
 import { getSelectedVehicleId, getVehicleLook } from '../vehicles/garage'
 import type { VehicleLook } from '../vehicles/types'
 import type { WheelStyleId } from '../vehicles/types'
@@ -35,6 +36,11 @@ export class CarShowroom {
   private dragging = false
   private idleTimer = 0
   private firstFrame = true
+  /** Look waiting for its car model to finish loading. */
+  private pendingLook: { look: VehicleLook; resetRotation: boolean } | null = null
+  private lookRequest = 0
+  private modelLoading = false
+  private readonly onModelLoading?: (loading: boolean) => void
 
   private readonly camPos = new THREE.Vector3()
   private readonly camLook = new THREE.Vector3()
@@ -44,8 +50,9 @@ export class CarShowroom {
   private readonly tmpPos = new THREE.Vector3()
   private readonly tmpRight = new THREE.Vector3()
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, onModelLoading?: (loading: boolean) => void) {
     this.canvas = canvas
+    this.onModelLoading = onModelLoading
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: true,
@@ -119,8 +126,30 @@ export class CarShowroom {
     this.carId = look.id
   }
 
-  /** Show a vehicle look (model, paint, wheels, race number). */
+  /** Show a vehicle look (model, paint, wheels, race number). If the model is
+   *  still loading, keep the current car and apply the look when it is ready. */
   applyLook(look: VehicleLook, resetRotation = false): void {
+    if (!isImportedModelReady(look.id)) {
+      this.pendingLook = { look, resetRotation }
+      const request = ++this.lookRequest
+      this.setModelLoading(true)
+      // Resolves even when a model fails (the generated body is the fallback).
+      void ensureImportedModelForVehicle(look.id).then(() => {
+        if (request !== this.lookRequest) return
+        const pending = this.pendingLook
+        this.pendingLook = null
+        this.setModelLoading(false)
+        if (pending) this.applyLookNow(pending.look, pending.resetRotation)
+      })
+      return
+    }
+    this.pendingLook = null
+    this.lookRequest += 1
+    this.setModelLoading(false)
+    this.applyLookNow(look, resetRotation)
+  }
+
+  private applyLookNow(look: VehicleLook, resetRotation: boolean): void {
     if (look.id !== this.carId) {
       this.rebuildCar(look)
     } else {
@@ -134,6 +163,12 @@ export class CarShowroom {
       this.idleTimer = 1.2
       this.turntable.rotation.y = this.rotation
     }
+  }
+
+  private setModelLoading(loading: boolean): void {
+    if (this.modelLoading === loading) return
+    this.modelLoading = loading
+    this.onModelLoading?.(loading)
   }
 
   /** Pick the camera composition for the current menu screen. */

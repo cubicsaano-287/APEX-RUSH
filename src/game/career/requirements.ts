@@ -167,12 +167,26 @@ export interface NextUnlock {
 export function nextUnlockInfo(career: CareerSaveData): NextUnlock {
   const idx = tierIndex(career.tier)
   if (idx >= CAREER_TIER_ORDER.length - 1) {
+    // Tier S: every tier is open, but the world titles still unlock the two
+    // flagship Tier S cars. Count those titles instead of showing 100%.
+    const titles = championshipsForTier('S')
+    const won = titles.filter((c) => career.championships[c.id]?.finalPosition === 1)
+    if (won.length >= titles.length) {
+      return {
+        targetTier: null,
+        title: 'ALL TIERS UNLOCKED',
+        requirement: 'Win the World Championship titles',
+        detail: 'Every tier is open and all World titles are won.',
+        pct: 100,
+      }
+    }
+    const remaining = titles.filter((c) => career.championships[c.id]?.finalPosition !== 1).map((c) => c.short)
     return {
       targetTier: null,
       title: 'ALL TIERS UNLOCKED',
       requirement: 'Win the World Championship titles',
-      detail: 'Every tier is open. Chase the three World titles.',
-      pct: 100,
+      detail: `World titles won: ${won.length} / ${titles.length}. Win ${remaining.join(', ')} to unlock every car.`,
+      pct: titles.length > 0 ? Math.round((won.length / titles.length) * 100) : 100,
     }
   }
   const target = CAREER_TIER_ORDER[idx + 1]

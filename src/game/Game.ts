@@ -40,7 +40,7 @@ import {
 import { getEffectiveVehicleTuning, getSelectedVehicle, getVehicleLook } from './vehicles/garage'
 import { getVehicleDefinition } from './vehicles/definitions'
 import { buildCareerAIProfiles } from './career/ai'
-import { raceTypeLabel } from './career/catalog'
+import { raceTypeLabel } from './career/labels'
 import { aiModelCycleFor } from './vehicle/models'
 import {
   circuitsShareLayout,

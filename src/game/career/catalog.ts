@@ -1,6 +1,7 @@
 import type { EnvironmentId } from '../environments'
 import type { TimeMode, WeatherMode } from '../weather/types'
 import type { VehicleDiscipline, VehicleTier } from '../vehicles/types'
+import { raceTypeLabel } from './labels'
 import type {
   CareerAIDifficulty,
   CareerChampionship,
@@ -112,9 +113,8 @@ export const CAREER_RACE_TYPES: Record<
 
 export const CAREER_RACE_TYPE_ORDER: readonly CareerRaceType[] = ['sprint', 'feature', 'endurance']
 
-export function raceTypeLabel(type: CareerRaceType): string {
-  return CAREER_RACE_TYPES[type]?.label ?? type.toUpperCase()
-}
+// raceTypeLabel lives in ./labels so the main menu can use it without this file.
+export { raceTypeLabel }
 
 /**
  * Credits and XP tables by tier. Index 0 = 1st place.

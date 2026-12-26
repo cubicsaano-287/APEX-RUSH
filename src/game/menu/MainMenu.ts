@@ -39,11 +39,11 @@ import {
   requireVehicleDefinition,
 } from '../vehicles/definitions'
 import type { WheelStyleId } from '../vehicles/types'
-import { CareerScreen } from '../career/CareerScreen'
-import { raceTypeLabel } from '../career/catalog'
+import type { CareerScreen } from '../career/CareerScreen'
+import { raceTypeLabel } from '../career/labels'
 import { OnlinePanel } from '../timetrial/TimeTrialOnline'
 import { getCachedWorldRecords } from '../timetrial/online'
-import { TimeTrialScreen, type TimeTrialFocus } from '../timetrial/TimeTrialScreen'
+import type { TimeTrialFocus, TimeTrialScreen } from '../timetrial/TimeTrialScreen'
 import type { GameLaunch } from '../career/types'
 
 export type MenuScreen = 'home' | 'play' | 'garage' | 'profile' | 'statistics' | 'leaderboards' | 'settings'
@@ -177,8 +177,6 @@ interface MainMenuCallbacks {
  */
 export class MainMenu {
   readonly showroom: CarShowroom
-  readonly careerScreen: CareerScreen
-  readonly timeTrialScreen: TimeTrialScreen
 
   private readonly root: HTMLDivElement
   private readonly audio: AudioManager
@@ -194,6 +192,14 @@ export class MainMenu {
   private active = true
   private careerOpen = false
   private timeTrialOpen = false
+  // Career and Time Trial screens load on first open so the first download
+  // does not carry the full career catalogue and race setup code.
+  private career: CareerScreen | null = null
+  private timeTrial: TimeTrialScreen | null = null
+  private careerLoading = false
+  private timeTrialLoading = false
+  private pendingCareerOpen: { championshipId?: string; eventId?: string } | null = null
+  private pendingTimeTrialOpen: { focus: TimeTrialFocus | null } | null = null
   private dragPointer: number | null = null
   private lastDragX = 0
   private lastHoverAt = 0
@@ -217,25 +223,14 @@ export class MainMenu {
 
     const canvas = root.querySelector<HTMLCanvasElement>('#showroom-canvas')
     if (!canvas) throw new Error('Missing showroom canvas')
-    this.showroom = new CarShowroom(canvas)
+    this.showroom = new CarShowroom(canvas, (loading) => {
+      const notice = this.root.querySelector<HTMLElement>('#mm-showroom-loading')
+      if (notice) notice.hidden = !loading
+    })
 
     const loading = root.querySelector<HTMLDivElement>('#mm-loading')
     if (!loading) throw new Error('Missing loading overlay')
     this.loading = loading
-
-    this.careerScreen = new CareerScreen(document.body, {
-      startRace: (launch) => this.launchDrive(launch),
-      onClose: () => this.handleCareerClosed(),
-      onOpenGarage: (vehicleId) => this.openGarageFromCareer(vehicleId),
-      cue: (sound) => this.cue(sound),
-    })
-
-    this.timeTrialScreen = new TimeTrialScreen(document.body, {
-      startRace: (config) => this.launchDrive({ timeTrial: config }),
-      onClose: () => this.handleTimeTrialClosed(),
-      onOpenGarage: (vehicleId) => this.openGarageFromTimeTrial(vehicleId),
-      cue: (sound) => this.cue(sound),
-    })
 
     this.bindEvents()
     this.refreshAll()
@@ -257,6 +252,16 @@ export class MainMenu {
     return this.screen
   }
 
+  /** Career screen; null until Career Mode is first opened. */
+  get careerScreen(): CareerScreen | null {
+    return this.career
+  }
+
+  /** Time Trial screen; null until Time Trial is first opened. */
+  get timeTrialScreen(): TimeTrialScreen | null {
+    return this.timeTrial
+  }
+
   /** Open the Career Mode overlay. Optionally focus a championship and round. */
   openCareer(championshipId?: string, eventId?: string): void {
     if (!this.active || this.busy) return
@@ -266,7 +271,39 @@ export class MainMenu {
       this.showroom.dragEnd()
       this.showroom.setActive(false)
     }
-    this.careerScreen.open({ championshipId, eventId })
+    const target = { championshipId, eventId }
+    if (this.career) {
+      this.career.open(target)
+      return
+    }
+    if (this.careerLoading) {
+      this.pendingCareerOpen = target
+      return
+    }
+    this.careerLoading = true
+    void import('../career/CareerScreen')
+      .then(({ CareerScreen }) => {
+        this.careerLoading = false
+        if (!this.career) {
+          this.career = new CareerScreen(document.body, {
+            startRace: (launch) => this.launchDrive(launch),
+            onClose: () => this.handleCareerClosed(),
+            onOpenGarage: (vehicleId) => this.openGarageFromCareer(vehicleId),
+            cue: (sound) => this.cue(sound),
+          })
+        }
+        const open = this.pendingCareerOpen ?? target
+        this.pendingCareerOpen = null
+        if (this.careerOpen) this.career.open(open)
+      })
+      .catch((err) => {
+        console.error(err)
+        this.careerLoading = false
+        this.pendingCareerOpen = null
+        this.careerOpen = false
+        if (this.active) this.showroom.setActive(true)
+        this.toast('CAREER MODE COULD NOT LOAD')
+      })
   }
 
   /** Open the Time Trial setup overlay. Optionally focus one section. */
@@ -278,7 +315,39 @@ export class MainMenu {
       this.showroom.dragEnd()
       this.showroom.setActive(false)
     }
-    this.timeTrialScreen.open({ focus: focus ?? null })
+    const target = { focus: focus ?? null }
+    if (this.timeTrial) {
+      this.timeTrial.open(target)
+      return
+    }
+    if (this.timeTrialLoading) {
+      this.pendingTimeTrialOpen = target
+      return
+    }
+    this.timeTrialLoading = true
+    void import('../timetrial/TimeTrialScreen')
+      .then(({ TimeTrialScreen }) => {
+        this.timeTrialLoading = false
+        if (!this.timeTrial) {
+          this.timeTrial = new TimeTrialScreen(document.body, {
+            startRace: (config) => this.launchDrive({ timeTrial: config }),
+            onClose: () => this.handleTimeTrialClosed(),
+            onOpenGarage: (vehicleId) => this.openGarageFromTimeTrial(vehicleId),
+            cue: (sound) => this.cue(sound),
+          })
+        }
+        const open = this.pendingTimeTrialOpen ?? target
+        this.pendingTimeTrialOpen = null
+        if (this.timeTrialOpen) this.timeTrial.open(open)
+      })
+      .catch((err) => {
+        console.error(err)
+        this.timeTrialLoading = false
+        this.pendingTimeTrialOpen = null
+        this.timeTrialOpen = false
+        if (this.active) this.showroom.setActive(true)
+        this.toast('TIME TRIAL COULD NOT LOAD')
+      })
   }
 
   private handleCareerClosed(): void {
@@ -306,13 +375,13 @@ export class MainMenu {
   }
 
   private openGarageFromCareer(vehicleId?: string): void {
-    this.careerScreen.close()
+    this.career?.close()
     this.showScreen('garage')
     if (vehicleId) this.previewGarageVehicle(vehicleId, true)
   }
 
   private openGarageFromTimeTrial(vehicleId?: string): void {
-    this.timeTrialScreen.close()
+    this.timeTrial?.close()
     this.showScreen('garage')
     if (vehicleId) this.previewGarageVehicle(vehicleId, true)
   }
@@ -380,6 +449,7 @@ export class MainMenu {
 
     return `
       <canvas id="showroom-canvas" aria-hidden="true"></canvas>
+      <div class="mm-showroom-loading" id="mm-showroom-loading" role="status" aria-live="polite" hidden><span>LOADING VEHICLE MODEL…</span></div>
       <div class="mm-scrim" aria-hidden="true"></div>
       <div class="mm-vignette" aria-hidden="true"></div>
 
@@ -1690,8 +1760,8 @@ export class MainMenu {
     this.root.classList.add('mm-launching')
     this.showroom.setActive(false)
     // Hide the mode overlay while the loading screen and race are on top.
-    if (tt) this.timeTrialScreen.suspend()
-    else if (race) this.careerScreen.suspend()
+    if (tt) this.timeTrial?.suspend()
+    else if (race) this.career?.suspend()
 
     try {
       await wait(240)
@@ -1734,9 +1804,9 @@ export class MainMenu {
         this.busy = false
         this.loadingBackHandler = null
         if (race && this.careerOpen) {
-          this.careerScreen.resume()
+          this.career?.resume()
         } else if (tt && this.timeTrialOpen) {
-          this.timeTrialScreen.resume()
+          this.timeTrial?.resume()
         } else {
           this.showroom.setActive(this.active && !this.careerOpen && !this.timeTrialOpen)
           this.focusTarget(this.screen)?.focus({ preventScroll: true })

@@ -384,25 +384,65 @@ interface Warp {
 }
 
 const templates = new Map<ImportedModelId, ImportedTemplate>()
+const modelLoads = new Map<ImportedModelId, Promise<void>>()
+const MODEL_BY_ID = new Map<ImportedModelId, ImportedModelConfig>(MODELS.map((config) => [config.id, config]))
 let preloadPromise: Promise<void> | null = null
+/** Background load order after the menu is shown: small cars first, the
+ *  7.5 MB flagship last. Any model not listed here is loaded at the end. */
+const BACKGROUND_ORDER: readonly ImportedModelId[] = ['k07', 'vgt', 'tr', 'tgt', 'kge', 'f2', 'send', 'f3', 'agt', 'sgt', 'sow']
 
-/** Load and prepare the imported models. Never rejects. */
+/** Load and prepare one imported model. Never rejects. One download per id. */
+export function loadImportedModel(id: ImportedModelId): Promise<void> {
+  if (templates.has(id)) return Promise.resolve()
+  const existing = modelLoads.get(id)
+  if (existing) return existing
+  const config = MODEL_BY_ID.get(id)
+  if (!config) return Promise.resolve()
+  const loader = new GLTFLoader()
+  const load = loader
+    .loadAsync(config.url)
+    .then((gltf) => {
+      templates.set(config.id, prepareTemplate(config, gltf.scene))
+    })
+    .catch((err) => {
+      console.warn(`[models] Could not load ${config.id} (${config.url}); using the generated body.`, err)
+    })
+  modelLoads.set(id, load)
+  return load
+}
+
+/** True when the imported model of a garage vehicle is ready (or it has none). */
+export function isImportedModelReady(vehicleId: string): boolean {
+  const id = VEHICLE_IMPORTED_MODEL[vehicleId]
+  return !id || templates.has(id)
+}
+
+/** Load the imported model of one garage vehicle (showroom and garage). */
+export function ensureImportedModelForVehicle(vehicleId: string): Promise<void> {
+  const id = VEHICLE_IMPORTED_MODEL[vehicleId]
+  return id ? loadImportedModel(id) : Promise.resolve()
+}
+
+/** Load and prepare every imported model. Used before a race starts. Never rejects. */
 export function preloadImportedModels(): Promise<void> {
   if (!preloadPromise) {
-    const loader = new GLTFLoader()
-    preloadPromise = Promise.all(
-      MODELS.map(async (config) => {
-        if (templates.has(config.id)) return
-        try {
-          const gltf = await loader.loadAsync(config.url)
-          templates.set(config.id, prepareTemplate(config, gltf.scene))
-        } catch (err) {
-          console.warn(`[models] Could not load ${config.id} (${config.url}); using the generated body.`, err)
-        }
-      }),
-    ).then(() => undefined)
+    preloadPromise = Promise.all(MODELS.map((config) => loadImportedModel(config.id))).then(() => undefined)
   }
   return preloadPromise
+}
+
+/** Load the remaining car models in the background after the menu is usable. */
+export function preloadRemainingImportedModels(): Promise<void> {
+  const order: ImportedModelId[] = [...BACKGROUND_ORDER, ...MODELS.map((config) => config.id)]
+  const seen = new Set<ImportedModelId>()
+  let chain: Promise<void> = Promise.resolve()
+  for (const id of order) {
+    if (seen.has(id)) continue
+    seen.add(id)
+    if (templates.has(id)) continue
+    chain = chain.then(() => loadImportedModel(id))
+  }
+  return chain
 }
 
 /** Prepared imported model for a garage vehicle, or null to use the generated body. */

@@ -676,11 +676,33 @@ async function handleGhost(env: Env, idText: string, request: Request): Promise<
   })
 }
 
+/**
+ * Static assets. Vite content-hashed files in /assets/ (JS, CSS, WASM) get a
+ * one-year immutable cache: their file name changes when the content changes,
+ * so a new release is never trapped behind a cached file. HTML, the SPA
+ * fallback and unhashed files (/models/, icons) keep revalidation with ETag.
+ * API replies are not handled here and stay uncached.
+ */
+const IMMUTABLE_CACHE = 'public, max-age=31536000, immutable'
+const REVALIDATE_CACHE = 'public, max-age=0, must-revalidate'
+
+async function handleAsset(request: Request, env: Env, path: string): Promise<Response> {
+  const response = await env.ASSETS.fetch(request)
+  const headers = new Headers(response.headers)
+  // 304 Not Modified is a valid revalidation answer for a hashed file too.
+  if (path.startsWith('/assets/') && (response.ok || response.status === 304)) {
+    headers.set('Cache-Control', IMMUTABLE_CACHE)
+  } else {
+    headers.set('Cache-Control', REVALIDATE_CACHE)
+  }
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
+}
+
 async function route(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url)
   const path = url.pathname
   if (!path.startsWith('/api/')) {
-    return env.ASSETS.fetch(request)
+    return handleAsset(request, env, path)
   }
   if (request.method === 'OPTIONS') return new Response(null, { status: 204 })
 
