@@ -20,7 +20,7 @@ import type { WheelStyleId } from '../vehicles/types'
  *   small canvas texture per paint colour / wheel style.
  */
 
-export type ImportedModelId = 'f2' | 'f3' | 'send' | 'agt' | 'sgt' | 'sow' | 'k07' | 'tr' | 'tgt' | 'kge'
+export type ImportedModelId = 'f2' | 'f3' | 'send' | 'agt' | 'sgt' | 'sow' | 'k07' | 'tr' | 'tgt' | 'kge' | 'vgt'
 
 /** Garage vehicle id -> imported model. */
 export const VEHICLE_IMPORTED_MODEL: Readonly<Record<string, ImportedModelId>> = {
@@ -33,6 +33,7 @@ export const VEHICLE_IMPORTED_MODEL: Readonly<Record<string, ImportedModelId>> =
   'sovereign-s': 'sgt',
   'kestrel-07': 'k07',
   'kestrel-enduro': 'kge',
+  'vesper-gt': 'vgt',
   'talon-r': 'tr',
 }
 
@@ -179,6 +180,33 @@ const MODELS: readonly ImportedModelConfig[] = [
     // (see scripts/buildDerivedModels.ts).
     id: 'k07',
     url: '/models/cars/kestrel-07.glb',
+    wheelNodes: ['wheel_0', 'wheel_1', 'wheel_2', 'wheel_3'],
+    paintMaterials: ['pm_palette'],
+    rimMaterials: ['pm_palette'],
+    tailMaterials: [],
+    aiSkipMaterials: [],
+    aiSkipNodes: [],
+    palette: {
+      material: 'pm_palette',
+      paintRanges: [
+        [80, 95],
+        [128, 143],
+        [144, 159],
+        [208, 223],
+      ],
+      rimRanges: [
+        [16, 31],
+        [48, 63],
+      ],
+    },
+  },
+  {
+    // C-tier sprint GT (vesper-gt). Built from the Kestrel 07 base model
+    // (B-tier-gt.glb) with its own Vesper palette, reshaped aero, lamps and
+    // fenders, a shark fin, a rear light bar and "21" door roundels
+    // (see scripts/buildDerivedModels.ts).
+    id: 'vgt',
+    url: '/models/cars/vesper-gt.glb',
     wheelNodes: ['wheel_0', 'wheel_1', 'wheel_2', 'wheel_3'],
     paintMaterials: ['pm_palette'],
     rimMaterials: ['pm_palette'],

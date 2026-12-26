@@ -331,3 +331,71 @@ After the fix, both wing endplates read "12" (Kestrel Enduro) and "62" (Talon R)
 correctly from outside and from the inside face, and the "44" door plates of
 Talon GT were checked separately. The Talon R gallery was re-shot with the fixed
 file (`review/gallery-talon-r/`, old build in `before/`).
+
+---
+
+# Addendum 3 (26 December 2026): Vesper GT restyled on the Kestrel 07 base model
+
+Approved by the project owner: "use the kestrel 07 base design with changes to the
+livery etc. as we need a different body shape" (aero parts and lights, race number,
+colours and stripes).
+
+| Vehicle | Tier / class | Source archive member | Output |
+|---|---|---|---|
+| VESPER GT (`vesper-gt`) | C — GT | `car models/B-tier-gt.glb` (same base as Kestrel 07) | `public/models/cars/vesper-gt.glb` |
+
+`scripts/buildDerivedModels.ts` now builds five derived GLBs and has two new optional
+scheme fields: `morphs` (move existing vertices, then rebuild their normals) and `parts`
+(new faces appended to an existing mesh, palette swatch UVs). Only Vesper GT uses them;
+the other four GLBs are byte-identical to before.
+
+- **Livery**: garage-paint body (default cobalt), pearl-white stripes (roof, bonnet,
+  engine cover), copper accents (mirrors, wing endplates, trim), carbon aero, ice-white
+  headlamp lenses, glossier paint, metallic rims, dark glass; "21" (blue digits on white)
+  on both door number plates.
+- **Body shape changes** (from the Kestrel 07 base):
+  - rear wing: blade 7% wider, 0.085 m higher, 25% longer chord; endplates taller,
+    longer and moved outward; struts 19% taller and leaning back;
+  - front splitter: 6% wider, 0.07 m longer, 0.012 m lower;
+  - front canards: larger dive planes, wider and further forward;
+  - diffuser fins: 25% longer and deeper;
+  - headlamps: 25% lower, 10% wider (slimmer lamps);
+  - rear haunches 7% and front fenders 4.5% wider (wide-body flare, pivot at x = 0.6);
+  - new shark fin on the engine cover (paint colour) and a full-width rear light bar
+    (tail lamp red) between the two rear lamps.
+
+## Integration
+
+- Model id `vgt` -> `/models/cars/vesper-gt.glb`; `'vesper-gt': 'vgt'` in
+  `VEHICLE_IMPORTED_MODEL`. Palette ranges: paint 80-95, 128-143, 144-159, 208-223;
+  rim 16-31, 48-63 (same as Kestrel 07).
+- `src/game/vehicle/models.ts`: Vesper GT exhaust tips and headlight spot positions now
+  match this model (same values as Kestrel 07). Those positions drive the nitro flames
+  and the night headlight beams only.
+- The generated Vesper GT body (`src/game/vehicle/bodies/vesperGt.ts`) stays as the
+  fallback if the GLB does not load (same as the other imported cars).
+- No change to physics, vehicle IDs, prices, upgrades, stats, saves; no redesign.
+
+## Checks
+
+| Check | Result |
+|---|---|
+| `npm run typecheck` | pass |
+| `bun src/dev/selfcheck.ts` | pass (656 checks) |
+| `npm run build` | pass; `dist/models/cars/` has `vesper-gt.glb` (367 KB) |
+| Garage (5 angles, 0 console errors) | pass — cobalt paint, white stripes, "21" plates, copper endplates, high wing, shark fin, rear light bar, wide fenders |
+| Customise (CRIMSON paint + FORGED wheels) | pass — body and fin repaint, numbers stay |
+| Time Trial selection | shows "VESPER GT · 3 LAPS" |
+| Race day: chase, speed, steer, far chase, hood | pass, 0 console errors |
+| Night and rain chase shots | pass, 0 console errors |
+| "21" door plates | reads right on the left AND right side (same remap as Kestrel 07 "07") |
+
+Not tested: AI-opponent race with the Vesper GT model (the merged AI geometry is built at
+preload without errors), real-GPU frame rate (headless SwiftShader only).
+
+## Screenshots
+
+`review/gallery-vesper-gt/before/`: the old generated Vesper GT body (6 shots).
+After: `review/gallery-vesper-gt/vesper-gt-01-front34.jpg` ... `14-tt-select.jpg`
+(front34, front, front34-right, rear, rear34, custom paint+wheels, race chase, speed,
+steer, far chase, hood, night chase, rain chase, Time Trial selection).

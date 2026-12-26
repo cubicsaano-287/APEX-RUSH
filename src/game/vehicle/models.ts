@@ -91,14 +91,13 @@ const MODELS: Record<string, VehicleModelSpec> = {
     accentAlt: 0x1b1f26,
     wheelWidth: { front: 0.255, rear: 0.3 },
     rimRatio: 0.78,
+    // Derived from the same B-tier GT file as Kestrel 07: exhaust tips and
+    // headlight spots match the model (CHANGED for the imported body).
     exhausts: [
-      [-0.235, -0.185, -2.04],
-      [0.235, -0.185, -2.04],
+      [-0.25, -0.175, -2.04],
+      [0.25, -0.175, -2.04],
     ],
-    spots: [
-      { x: -0.58, y: 0.35, z: 1.84, tx: -0.22, ty: -0.65, tz: 24 },
-      { x: 0.58, y: 0.35, z: 1.84, tx: 0.22, ty: -0.65, tz: 24 },
-    ],
+    spots: SPOT_GT,
   },
   'talon-gt': {
     body: 'talonGt',

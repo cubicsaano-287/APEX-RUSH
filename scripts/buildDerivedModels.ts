@@ -1,9 +1,11 @@
 /**
- * Build the Kestrel 07, Kestrel Enduro, Talon GT and Talon R car models
- * from the supplied "car models.zip" GLBs (Poly Molly palette-texture models).
+ * Build the Kestrel 07, Kestrel Enduro, Talon GT, Talon R and Vesper GT car
+ * models from the supplied "car models.zip" GLBs (Poly Molly palette-texture
+ * models).
  *
  *   Kestrel 07     (D-tier starter GT)   <- B-tier-gt.glb
  *   Kestrel Enduro (D-tier endurance)    <- S-tier-endurance.glb
+ *   Vesper GT      (C-tier sprint GT)    <- B-tier-gt.glb (Kestrel 07 base, restyled)
  *   Talon GT       (B-tier GT)           <- B-tier-gt.glb
  *   Talon R        (B-tier endurance)    <- S-tier-endurance.glb
  *
@@ -15,7 +17,11 @@
  *   - 8x larger textures (4096x128) so racing numbers stay sharp,
  *   - two unused strip swatches per car hold the racing-number decals;
  *     the existing roundel / wing-endplate UVs are remapped onto them.
- * No geometry is added, removed or moved.
+ * No geometry is added, removed or moved for Kestrel 07, Kestrel Enduro,
+ * Talon GT and Talon R. Vesper GT also has a `morphs` list (existing
+ * vertices moved to reshape the wing, splitter, canards, diffuser, lamps
+ * and fenders) and a `parts` list (new fin and rear light bar faces), so it
+ * has its own body shape on the Kestrel 07 base model.
  *
  * Usage (from the project root):
  *   bun scripts/buildDerivedModels.ts \
@@ -304,6 +310,32 @@ interface Remap {
   absXMax?: number
 }
 
+// ------------------------------------------------------ geometry reshaping
+
+interface VertexSelect {
+  /** Palette swatch (x bin, multiple of 16) the vertex samples. */
+  swatch?: number | readonly number[]
+  /** Vertex box in car space (node translation added). */
+  absX?: readonly [number, number]
+  y?: readonly [number, number]
+  z?: readonly [number, number]
+}
+
+interface Morph {
+  mesh: string
+  select: VertexSelect
+  /** New vertex position from the current one (car space). */
+  map: (x: number, y: number, z: number) => [number, number, number]
+}
+
+interface NewPart {
+  mesh: string
+  /** Palette swatch of the new faces. */
+  swatch: number
+  /** Points in car space; every 3 points make one triangle, CCW from outside. */
+  points: readonly (readonly [number, number, number])[]
+}
+
 // ------------------------------------------------------------------ schemes
 
 interface VehicleScheme {
@@ -313,6 +345,10 @@ interface VehicleScheme {
   orm: Record<number, [number, number]>
   decals: { swatch: number; bg: string; fg: string; text: string }[]
   remaps: Remap[]
+  /** Optional body reshape: move existing vertices (car space). */
+  morphs?: Morph[]
+  /** Optional new faces appended to existing meshes (car space). */
+  parts?: NewPart[]
 }
 
 const KESTREL_07: VehicleScheme = {
@@ -619,6 +655,148 @@ const KESTREL_ENDURO: VehicleScheme = {
   ],
 }
 
+const VESPER_GT: VehicleScheme = {
+  out: 'public/models/cars/vesper-gt.glb',
+  srcName: 'car models/B-tier-gt.glb',
+  // Vesper Racing: Kestrel 07 base model with its own livery and shape.
+  // Garage-paint body (default cobalt), pearl-white stripes, carbon aero,
+  // copper accents, ice-white lamps, "21" (blue digits) on white door plates.
+  palette: {
+    0: '#1a1a1b', // tyre rubber
+    16: '#c3c7cb', // rim ring (garage wheel style range)
+    32: '#1a1d21', // wheel spoke well, bonnet vent slats
+    48: '#d5d8db', // wheel hub (garage wheel style range)
+    64: '#121418', // carbon floor, sills, vents
+    80: '#1f5fbf', // paint (main body)
+    96: '#23262b', // dark trim
+    112: '#181a1e', // dark trim
+    128: '#1f5fbf', // paint (right side)
+    144: '#1f5fbf', // paint (left rear)
+    160: '#181b20', // carbon aero (splitter, wing, sills)
+    176: '#1c2634', // tinted cabin glass
+    192: '#2a3342', // slate cabin trim
+    208: '#1f5fbf', // paint (doors, bonnet, rear, fin)
+    224: '#f4f5f7', // pearl-white stripe (roof, engine cover)
+    240: '#f4f5f7', // roundel / lamp strip white
+    256: '#8c9db2', // side glass (semi-transparent material)
+    272: '#e3e7ec', // stripe inner (bonnet)
+    288: '#1d2025', // wing struts, canards, front slats
+    304: '#c98052', // copper accents (mirrors, wing endplates, trim)
+    320: '#d8e9f4', // ice-white headlight lens
+    336: '#a3140f', // tail lamp red
+    352: '#4b545e', // steel details
+    368: '#6f7074', // warm grey details (exhaust)
+    384: '#1b1d21', // unused strip tail
+    400: '#f4f5f7', // decal block (roundel "21")
+    416: '#1b1d21',
+    448: '#1b1d21',
+    480: '#1b1d21',
+  },
+  orm: {
+    0: [0xe6, 0x00], // tyres: matte rubber
+    16: [0x42, 0xb0], // rims: bright metal (garage wheel style range)
+    32: [0x55, 0x55],
+    48: [0x42, 0xb0],
+    64: [0x70, 0x05], // carbon
+    80: [0x4d, 0x85], // gloss metallic paint
+    96: [0x60, 0x00],
+    112: [0x60, 0x00],
+    128: [0x4d, 0x85],
+    144: [0x4d, 0x85],
+    160: [0x55, 0x05], // satin carbon aero
+    176: [0x20, 0x60], // dark glossy glass
+    192: [0x55, 0x15],
+    208: [0x4d, 0x85],
+    224: [0x50, 0x45], // pearl-white stripe
+    240: [0x50, 0x45],
+    256: [0x16, 0x70], // side glass: smooth, reflective
+    272: [0x54, 0x38],
+    288: [0x60, 0x00],
+    304: [0x38, 0xd0], // copper accents
+    320: [0x1c, 0x40], // ice-white headlight lens
+    336: [0x38, 0x00], // tail lamp
+    352: [0x45, 0x70],
+    368: [0x45, 0xa0],
+    384: [0x60, 0x00],
+    400: [0x50, 0x45], // door plates
+    416: [0x60, 0x00],
+    448: [0x60, 0x00],
+    480: [0x60, 0x00],
+  },
+  decals: [{ swatch: 400, bg: '#f4f5f7', fg: '#1f5fbf', text: '21' }],
+  // Door number plates (the square face inside the white swatch 240).
+  remaps: [
+    { mesh: 'door_l', window: [247.2, 249.76, 7.52, 10.08], toSwatch: 400, filter: 'xPos', flipU: true },
+    { mesh: 'door_r', window: [247.2, 249.76, 7.52, 10.08], toSwatch: 400, filter: 'xNeg' },
+  ],
+  // Body shape, taken from the Kestrel 07 base and changed for Vesper GT:
+  // higher, wider rear wing with taller endplates and longer struts; longer,
+  // wider splitter; bigger front canards; longer diffuser fins; slimmer and
+  // wider headlamps; wider front fenders and rear haunches ("wide body").
+  morphs: [
+    // Rear wing blade (carbon swatch 160, behind the rear axle, above the deck).
+    { mesh: 'aero', select: { swatch: 160, z: [-2.6, -1.9], y: [1.0, 1.4] }, map: (x, y, z) => [x * 1.07, y + 0.085, -2.04 + (z + 2.04) * 1.25] },
+    // Rear wing endplates (copper swatch 304): taller, longer, moved outward with the blade.
+    { mesh: 'aero', select: { swatch: 304 }, map: (x, y, z) => [Math.sign(x) * (Math.abs(x) + 0.085), 0.93 + (y - 1.01) * 1.913, -2.47 + (z + 2.40) * 1.2558] },
+    // Wing struts (swatch 112): taller and leaning back to carry the higher wing.
+    { mesh: 'aero', select: { swatch: 112 }, map: (x, y, z) => [x, 0.82 + (y - 0.82) * 1.19, -1.91 + (z + 1.91) * 1.12] },
+    // Front splitter (carbon swatch 160, ahead of the front axle).
+    { mesh: 'aero', select: { swatch: 160, z: [2.0, 2.6] }, map: (x, y, z) => [x * 1.06, y - 0.012, 2.05 + (z - 2.05) * 1.2] },
+    // Front canards (swatch 288): larger dive planes, wider and further forward.
+    { mesh: 'aero', select: { swatch: 288 }, map: (x, y, z) => [Math.sign(x) * (0.78 + (Math.abs(x) - 0.78) * 1.28), 0.31 + (y - 0.31) * 1.4, 2.26 + (z - 2.26) * 1.4] },
+    // Diffuser fins (carbon swatch 160, under the rear): longer and deeper.
+    { mesh: 'aero', select: { swatch: 160, z: [-2.5, -2.0], y: [0, 0.4] }, map: (x, y, z) => [x, 0.28 + (y - 0.28) * 1.25, -2.06 + (z + 2.06) * 1.25] },
+    // Headlamps (housings 112, dark inner 160, lens 320): slimmer, wider lamps.
+    { mesh: 'lamps', select: { swatch: [112, 160, 320], z: [2.1, 2.4] }, map: (x, y, z) => [Math.sign(x) * (0.65 + (Math.abs(x) - 0.65) * 1.1), 0.44 + (y - 0.44) * 0.75, z] },
+    // Rear haunches (paint 80 / 144, carbon 64): wide-body flare.
+    { mesh: 'body', select: { swatch: [80, 144, 64], absX: [0.605, 1.1], z: [-2.4, -0.65] }, map: (x, y, z) => [Math.sign(x) * (0.6 + (Math.abs(x) - 0.6) * 1.07), y, z] },
+    // Front fenders (paint 80 / 128, carbon 64): wide-body flare.
+    { mesh: 'body', select: { swatch: [80, 128, 64], absX: [0.605, 1.1], z: [0.7, 2.4] }, map: (x, y, z) => [Math.sign(x) * (0.6 + (Math.abs(x) - 0.6) * 1.045), y, z] },
+  ],
+  parts: [
+    // Shark fin on the engine cover (paint swatch 208), centre line.
+    {
+      mesh: 'details',
+      swatch: 208,
+      points: (() => {
+        const t = 0.016
+        // Profile in the z-y plane: base y 0.78 (inside the deck), rear z -2.32,
+        // front z -1.76 (base of the rear window).
+        const L = (y: number, z: number): [number, number, number] => [-t, y, z]
+        const R = (y: number, z: number): [number, number, number] => [t, y, z]
+        const pts: [number, number, number][] = []
+        const tri = (a: [number, number, number], b: [number, number, number], c: [number, number, number]) => pts.push(a, b, c)
+        // Left face (-X)
+        tri(L(0.78, -2.32), L(0.78, -1.76), L(1.06, -1.76)); tri(L(0.78, -2.32), L(1.06, -1.76), L(0.93, -2.32))
+        // Right face (+X)
+        tri(R(0.78, -2.32), R(0.93, -2.32), R(1.06, -1.76)); tri(R(0.78, -2.32), R(1.06, -1.76), R(0.78, -1.76))
+        // Rear face (-Z)
+        tri(L(0.78, -2.32), R(0.93, -2.32), R(0.78, -2.32)); tri(L(0.78, -2.32), L(0.93, -2.32), R(0.93, -2.32))
+        // Front face (+Z)
+        tri(L(0.78, -1.76), R(1.06, -1.76), R(0.78, -1.76)); tri(L(0.78, -1.76), L(1.06, -1.76), R(1.06, -1.76))
+        // Top face (slanted up to the front)
+        tri(L(0.93, -2.32), L(1.06, -1.76), R(0.93, -2.32)); tri(L(1.06, -1.76), R(1.06, -1.76), R(0.93, -2.32))
+        return pts
+      })(),
+    },
+    // Full-width rear light bar (tail lamp red swatch 336) between the two lamps.
+    { mesh: 'lamps', swatch: 336, points: boxPoints(-0.68, 0.68, 0.66, 0.70, -2.345, -2.32) },
+  ],
+}
+
+/** 12 triangles of an axis-aligned box, CCW seen from outside. */
+function boxPoints(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): [number, number, number][] {
+  const A: [number, number, number] = [x0, y0, z0]
+  const B: [number, number, number] = [x1, y0, z0]
+  const C: [number, number, number] = [x1, y1, z0]
+  const D: [number, number, number] = [x0, y1, z0]
+  const E: [number, number, number] = [x0, y0, z1]
+  const F: [number, number, number] = [x1, y0, z1]
+  const G: [number, number, number] = [x1, y1, z1]
+  const H: [number, number, number] = [x0, y1, z1]
+  return [A, C, B, A, D, C, E, F, G, E, G, H, A, B, F, A, F, E, D, H, G, D, G, C, A, E, H, A, H, D, B, C, G, B, G, F]
+}
+
 // ------------------------------------------------------------------- build
 
 function buildVehicle(srcBuf: Buffer, scheme: VehicleScheme): Buffer {
@@ -768,6 +946,200 @@ function buildVehicle(srcBuf: Buffer, scheme: VehicleScheme): Buffer {
     if (matched === 0) throw new Error(`no UVs in window [${remap.window.join(', ')}] of ${remap.mesh}`)
   }
 
+  // --- geometry reshaping (optional): move selected vertices, then rebuild
+  //     their normals, and append new faces to existing meshes
+  const viewReplace = new Map<number, Buffer>()
+  const f32ToBuf = (arr: Float32Array): Buffer => Buffer.from(arr.buffer, arr.byteOffset, arr.byteLength)
+  const readF32 = (viewIdx: number): Float32Array => {
+    const data = viewFromBuffer(g, viewIdx)
+    const out = new Float32Array(data.length / 4)
+    for (let i = 0; i < out.length; i++) out[i] = data.readFloatLE(i * 4)
+    return out
+  }
+  const meshNodeT = (meshIndex: number): [number, number, number] => {
+    const node = gltf.nodes!.find((n) => n.mesh === meshIndex)
+    const t = (node as { translation?: number[] } | undefined)?.translation
+    return t ? [t[0] ?? 0, t[1] ?? 0, t[2] ?? 0] : [0, 0, 0]
+  }
+  const morphTouched = new Set<number>()
+  const morphWork = new Map<number, Float32Array>()
+  for (const morph of scheme.morphs ?? []) {
+    const meshIndex = gltf.meshes!.findIndex((m) => m.name === morph.mesh)
+    if (meshIndex < 0) throw new Error('mesh not found: ' + morph.mesh)
+    const [tx, ty, tz] = meshNodeT(meshIndex)
+    let matched = 0
+    for (const prim of gltf.meshes![meshIndex].primitives) {
+      const posAccIndex = prim.attributes.POSITION
+      const uvAccIndex = prim.attributes.TEXCOORD_0
+      if (posAccIndex === undefined || uvAccIndex === undefined) continue
+      const posAcc = gltf.accessors![posAccIndex]
+      const uvAcc = gltf.accessors![uvAccIndex]
+      let pos = morphWork.get(posAccIndex)
+      if (!pos) {
+        pos = readF32(posAcc.bufferView!)
+        morphWork.set(posAccIndex, pos)
+      }
+      const uv = readF32(uvAcc.bufferView!)
+      const sel = morph.select
+      const swatches = sel.swatch === undefined ? null : Array.isArray(sel.swatch) ? sel.swatch : [sel.swatch]
+      const inRange = (v: number, r: readonly [number, number] | undefined) => r === undefined || (v >= r[0] && v <= r[1])
+      for (let i = 0; i < posAcc.count; i++) {
+        const sw = Math.floor((uv[i * 2] * SRC_SWATCHES) / 16) * 16
+        if (swatches && !swatches.includes(sw)) continue
+        const x = pos[i * 3] + tx
+        const y = pos[i * 3 + 1] + ty
+        const z = pos[i * 3 + 2] + tz
+        if (!inRange(Math.abs(x), sel.absX) || !inRange(y, sel.y) || !inRange(z, sel.z)) continue
+        const [nx, ny, nz] = morph.map(x, y, z)
+        pos[i * 3] = nx - tx
+        pos[i * 3 + 1] = ny - ty
+        pos[i * 3 + 2] = nz - tz
+        matched++
+      }
+      if (matched > 0) morphTouched.add(posAccIndex)
+    }
+    if (matched === 0) throw new Error(`morph of ${morph.mesh} selected no vertices`)
+    console.log(`  morph ${morph.mesh}: moved ${matched} verts`)
+  }
+  // Rebuild the sunken normals from faces for every morphed position accessor
+  // (area-weighted, so flat panels stay flat and curved parts stay smooth).
+  for (const posAccIndex of morphTouched) {
+    const posAcc = gltf.accessors![posAccIndex]
+    const pos = morphWork.get(posAccIndex)!
+    let min = [Infinity, Infinity, Infinity]
+    let max = [-Infinity, -Infinity, -Infinity]
+    for (let i = 0; i < posAcc.count; i++) {
+      for (let k = 0; k < 3; k++) {
+        min[k] = Math.min(min[k], pos[i * 3 + k])
+        max[k] = Math.max(max[k], pos[i * 3 + k])
+      }
+    }
+    posAcc.min = min
+    posAcc.max = max
+    viewReplace.set(posAcc.bufferView!, f32ToBuf(pos))
+    // find the primitive that uses this position accessor
+    for (const mesh of gltf.meshes!) {
+      for (const prim of mesh.primitives) {
+        if (prim.attributes.POSITION !== posAccIndex || prim.attributes.NORMAL === undefined) continue
+        const nrmAcc = gltf.accessors![prim.attributes.NORMAL]
+        const nrm = new Float32Array(posAcc.count * 3)
+        if (prim.indices !== undefined) {
+          const idxAcc = gltf.accessors![prim.indices]
+          const idxData = viewFromBuffer(g, idxAcc.bufferView!)
+          const readIdx = (k: number) => (idxAcc.componentType === 5123 ? idxData.readUInt16LE(k * 2) : idxData.readUInt32LE(k * 4))
+          for (let t = 0; t < idxAcc.count; t += 3) {
+            const a = readIdx(t)
+            const b = readIdx(t + 1)
+            const c = readIdx(t + 2)
+            const ux = pos[b * 3] - pos[a * 3]
+            const uy = pos[b * 3 + 1] - pos[a * 3 + 1]
+            const uz = pos[b * 3 + 2] - pos[a * 3 + 2]
+            const vx = pos[c * 3] - pos[a * 3]
+            const vy = pos[c * 3 + 1] - pos[a * 3 + 1]
+            const vz = pos[c * 3 + 2] - pos[a * 3 + 2]
+            const fx = uy * vz - uz * vy
+            const fy = uz * vx - ux * vz
+            const fz = ux * vy - uy * vx
+            for (const v of [a, b, c]) {
+              nrm[v * 3] += fx
+              nrm[v * 3 + 1] += fy
+              nrm[v * 3 + 2] += fz
+            }
+          }
+        }
+        for (let i = 0; i < posAcc.count; i++) {
+          const l = Math.hypot(nrm[i * 3], nrm[i * 3 + 1], nrm[i * 3 + 2])
+          if (l > 1e-12) {
+            nrm[i * 3] /= l
+            nrm[i * 3 + 1] /= l
+            nrm[i * 3 + 2] /= l
+          } else {
+            nrm[i * 3] = 0
+            nrm[i * 3 + 1] = 1
+            nrm[i * 3 + 2] = 0
+          }
+        }
+        viewReplace.set(nrmAcc.bufferView!, f32ToBuf(nrm))
+      }
+    }
+  }
+  // New faces: one extra primitive per part, same material as the target mesh.
+  const addView = (type: 'pos' | 'nrm' | 'uv' | 'idx', data: Buffer, target?: number): number => {
+    const vi = gltf.bufferViews!.length
+    gltf.bufferViews!.push({ buffer: 0, byteOffset: 0, byteLength: data.length, ...(target ? { target } : {}) })
+    viewReplace.set(vi, data)
+    return vi
+  }
+  for (const part of scheme.parts ?? []) {
+    const meshIndex = gltf.meshes!.findIndex((m) => m.name === part.mesh)
+    if (meshIndex < 0) throw new Error('mesh not found: ' + part.mesh)
+    const mesh = gltf.meshes![meshIndex]
+    const material = mesh.primitives[0].material ?? 0
+    const count = part.points.length
+    if (count === 0 || count % 3 !== 0) throw new Error(`part of ${part.mesh}: points must be whole triangles`)
+    const pos = new Float32Array(count * 3)
+    const nrm = new Float32Array(count * 3)
+    const uv = new Float32Array(count * 2)
+    const u0 = (part.swatch + 8) / SRC_SWATCHES
+    for (let t = 0; t < count; t += 3) {
+      const a = part.points[t]
+      const b = part.points[t + 1]
+      const c = part.points[t + 2]
+      const ux = b[0] - a[0]
+      const uy = b[1] - a[1]
+      const uz = b[2] - a[2]
+      const vx = c[0] - a[0]
+      const vy = c[1] - a[1]
+      const vz = c[2] - a[2]
+      let fx = uy * vz - uz * vy
+      let fy = uz * vx - ux * vz
+      let fz = ux * vy - uy * vx
+      const l = Math.hypot(fx, fy, fz) || 1
+      fx /= l
+      fy /= l
+      fz /= l
+      for (let k = 0; k < 3; k++) {
+        const p = part.points[t + k]
+        pos[(t + k) * 3] = p[0]
+        pos[(t + k) * 3 + 1] = p[1]
+        pos[(t + k) * 3 + 2] = p[2]
+        nrm[(t + k) * 3] = fx
+        nrm[(t + k) * 3 + 1] = fy
+        nrm[(t + k) * 3 + 2] = fz
+        uv[(t + k) * 2] = u0
+        uv[(t + k) * 2 + 1] = 0.5
+      }
+    }
+    const indices = new Uint16Array(count)
+    for (let i = 0; i < count; i++) indices[i] = i
+    const posView = addView('pos', f32ToBuf(pos), 34962)
+    const nrmView = addView('nrm', f32ToBuf(nrm), 34962)
+    const uvView = addView('uv', f32ToBuf(uv), 34962)
+    const idxView = addView('idx', Buffer.from(indices.buffer), 34963)
+    const min = [Infinity, Infinity, Infinity]
+    const max = [-Infinity, -Infinity, -Infinity]
+    for (let i = 0; i < count; i++) {
+      for (let k = 0; k < 3; k++) {
+        min[k] = Math.min(min[k], pos[i * 3 + k])
+        max[k] = Math.max(max[k], pos[i * 3 + k])
+      }
+    }
+    const acc = (bufferView: number, componentType: number, n: number, type: string, extra: object = {}) => {
+      gltf.accessors!.push({ bufferView, componentType, count: n, type, ...extra })
+      return gltf.accessors!.length - 1
+    }
+    const posAccIndex = acc(posView, 5126, count, 'VEC3', { min, max })
+    const nrmAccIndex = acc(nrmView, 5126, count, 'VEC3')
+    const uvAccIndex = acc(uvView, 5126, count, 'VEC2')
+    const idxAccIndex = acc(idxView, 5123, count, 'SCALAR')
+    mesh.primitives.push({
+      attributes: { POSITION: posAccIndex, NORMAL: nrmAccIndex, TEXCOORD_0: uvAccIndex },
+      material,
+      indices: idxAccIndex,
+    })
+    console.log(`  part added to ${part.mesh}: ${count / 3} tris, swatch ${part.swatch}`)
+  }
+
   // --- rebuild binary buffer: copy original views, swap the two images,
   //     append the patched UV accessors
   const b = new BinBuilder(gltf, Buffer.alloc(0))
@@ -775,7 +1147,7 @@ function buildVehicle(srcBuf: Buffer, scheme: VehicleScheme): Buffer {
   const ormPng = encodePngRgb(W, H, orm)
   for (let i = 0; i < gltf.bufferViews!.length; i++) {
     const bv = gltf.bufferViews![i]
-    const data = i === paletteView ? palPng : i === ormView ? ormPng : viewFromBuffer(g, i)
+    const data = viewReplace.get(i) ?? (i === paletteView ? palPng : i === ormView ? ormPng : viewFromBuffer(g, i))
     bv.byteOffset = b.push(data)
     bv.byteLength = data.length
     if (i === paletteView || i === ormView) delete bv.byteStride
@@ -824,7 +1196,7 @@ const srcs: Record<string, Buffer> = {}
 if (srcBgt) srcs['car models/B-tier-gt.glb'] = readFileSync(srcBgt)
 if (srcSend) srcs['car models/S-tier-endurance.glb'] = readFileSync(srcSend)
 
-for (const scheme of [KESTREL_07, TALON_R, TALON_GT, KESTREL_ENDURO]) {
+for (const scheme of [KESTREL_07, TALON_R, TALON_GT, KESTREL_ENDURO, VESPER_GT]) {
   console.log(`\n${scheme.out} <- ${scheme.srcName}`)
   const src = srcs[scheme.srcName] ?? member(scheme.srcName)
   const out = buildVehicle(src, scheme)

@@ -61,6 +61,16 @@ talon-r.glb          (TALON R)       Derived from the supplied S-tier-endurance.
                                       gold trim, glossier paint) and "62" wing endplate numbers
                                       (original APEX RUSH artwork, drawn by the script). No
                                       licence metadata in the source file.
+vesper-gt.glb        (VESPER GT)     Derived from the supplied B-tier-gt.glb ("car models.zip", the
+                                      Kestrel 07 base model) by scripts/buildDerivedModels.ts.
+                                      Own palette (cobalt body, pearl-white stripes, carbon aero,
+                                      copper accents, ice-white lamps, glossier paint), "21" door
+                                      number plates (original APEX RUSH artwork, drawn by the
+                                      script) and a changed body shape: higher and wider rear
+                                      wing with taller copper endplates, longer splitter, bigger
+                                      canards, longer diffuser fins, slimmer headlamps, wider
+                                      fenders and haunches, new shark fin and rear light bar.
+                                      No licence metadata in the source file.
 a-tier-gt.glb        (AURELIA RS)    Source: A-tier-gt.stl, supplied "car models.zip" (geometry only;
                                       the STL has no colour or texture data).
                                       Changes: rebuilt with scripts/buildGtModels.ts from the STL.
