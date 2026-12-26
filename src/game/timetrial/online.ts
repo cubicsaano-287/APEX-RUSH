@@ -383,7 +383,12 @@ export async function downloadGhost(recordId: number): Promise<GhostLap> {
   ghostMemory.set(recordId, { at, ghost })
   const list = readGhostCache().filter((e) => e.recordId !== recordId)
   list.unshift({ recordId, at, ghost })
-  writeJson(GHOST_CACHE_KEY, list.slice(0, MAX_CACHED_GHOSTS))
+  const kept = list.slice(0, MAX_CACHED_GHOSTS)
+  // Drop evicted ghosts from the memory cache too, so the cache size is the same in both places.
+  const keptIds = new Set(kept.map((e) => e.recordId))
+  for (const key of [...ghostMemory.keys()]) if (!keptIds.has(key)) ghostMemory.delete(key)
+  for (const e of list.slice(MAX_CACHED_GHOSTS)) ghostMemory.delete(e.recordId)
+  writeJson(GHOST_CACHE_KEY, kept)
   return ghost
 }
 

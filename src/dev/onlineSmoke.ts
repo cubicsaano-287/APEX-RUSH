@@ -122,6 +122,17 @@ async function main(): Promise<void> {
   const unknown = await api('/api/nope')
   eq(unknown.status, 404, 'unknown API route answers 404 JSON')
 
+  // ---------------------------------------------------------------- season schedule (read-only)
+  const season = await api('/api/season')
+  eq(season.status, 200, 'season schedule endpoint answers 200')
+  eq(season.body?.ok, true, 'season schedule reports ok')
+  eq(season.body?.seasonId, 'season-1', 'season schedule is for season 1')
+  check(['upcoming', 'active', 'finished'].includes(season.body?.phase), 'season phase is valid', String(season.body?.phase))
+  eq(season.body?.totalWeeks, 10, 'season schedule lists ten weeks')
+  const week = season.body?.current ?? season.body?.next
+  check(!!week && typeof week.circuitId === 'string' && typeof week.challenge?.label === 'string', 'season schedule carries a circuit and a challenge')
+  check(['coastal', 'neon', 'desert', 'mountain', 'tropical'].includes(week?.circuitId), 'season week uses a real circuit id', String(week?.circuitId))
+
   // ---------------------------------------------------------------- registration
   const badName = await jsonPost('/api/players', { name: 'a' })
   eq(badName.status, 422, 'too-short driver name is refused')

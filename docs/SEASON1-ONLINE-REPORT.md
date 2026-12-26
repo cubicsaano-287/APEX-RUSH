@@ -1,9 +1,9 @@
 # APEX RUSH — Season 1: Online Ghosts and Global Leaderboards
 
 Report date: 25 December 2026
-Status: **Live on the preview site** — https://apex-rush-bmq1g2-preview.freebuff.site
-Not deployed to production yet (needs your approval).
-Not committed or pushed to GitHub.
+Status: **Live on production and preview** — https://apex-rush.freebuff.site · https://apex-rush-bmq1g2-preview.freebuff.site
+Production deployed 26 December 2026, 16:36 UTC. Later changes are described in `docs/SEASON1-CONTINUATION-REPORT.md`.
+Not pushed to GitHub.
 
 ---
 

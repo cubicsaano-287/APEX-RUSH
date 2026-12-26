@@ -107,7 +107,10 @@ export class OnlinePanel {
 
   /** Detach the panel (host hides or closes). The next mount loads again. */
   unmount(): void {
-    if (this.host) this.host.removeEventListener('click', this.onClick)
+    if (this.host) {
+      this.host.removeEventListener('click', this.onClick)
+      this.host.innerHTML = ''
+    }
     this.host = null
     this.ctx = null
     this.seq += 1
