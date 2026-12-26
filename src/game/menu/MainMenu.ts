@@ -389,7 +389,7 @@ export class MainMenu {
           <div class="mm-brand-text">
             <div class="mm-brand-line">
               <h1 class="mm-wordmark">APEX <em>RUSH</em></h1>
-              <span class="mm-build">V1.0</span>
+              <span class="mm-build">V1.0.0-ALPHA</span>
             </div>
             <p class="mm-tagline">The race is yours.</p>
           </div>
@@ -727,7 +727,7 @@ export class MainMenu {
       </main>
 
       <footer class="mm-footer">
-        <span class="mm-footer-brand">APEX RUSH <i>·</i> V1.0</span>
+        <span class="mm-footer-brand">APEX RUSH <i>·</i> V1.0.0-ALPHA</span>
         <span class="mm-footer-hints"><kbd>↑</kbd><kbd>↓</kbd> NAVIGATE <kbd>ENTER</kbd> SELECT <kbd>ESC</kbd> BACK</span>
         <span class="mm-footer-tag">THE RACE IS YOURS.</span>
       </footer>

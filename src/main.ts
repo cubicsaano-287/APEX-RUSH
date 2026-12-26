@@ -29,7 +29,8 @@ function getAudio(): AudioManager {
 
 const params = new URLSearchParams(window.location.search)
 const directPlay = params.get('play') === '1'
-const audioDemo = params.get('audioDemo') === '1'
+// Development-only bench: not reachable in a production build.
+const audioDemo = import.meta.env.DEV && params.get('audioDemo') === '1'
 const directTimeTrial = params.get('tt') === '1'
 const pendingTimeTrial = directTimeTrial ? readPendingTimeTrialLaunch() : null
 const ttTab = params.get('tttab')

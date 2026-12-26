@@ -624,13 +624,15 @@ export class CareerScreen {
           <p class="cr-reward-note">${esc(entry.rewardNote)}${tierRewards.raceCredits > 0 && !isReplay ? ' Win more than P5 for bigger race rewards. Objectives pay once.' : ''}</p>
         </div>
 
-        <div class="cr-event-actions">
-          <button type="button" id="career-enter" class="cr-btn cr-btn--primary cr-btn--enter" data-action="enter" data-event-id="${event.id}" data-can-enter="${entry.canEnter}" ${entry.canEnter && !this.launching ? '' : 'disabled'}>
-            ${this.launching ? 'LOADING GRID…' : esc(enterLabel)} <span aria-hidden="true">→</span>
-          </button>
-          <button type="button" class="cr-btn cr-btn--outline" data-action="garage" data-vehicle-id="${entry.selectedVehicleId ?? suggestedId ?? ''}">GARAGE</button>
+        <div class="cr-enter-dock">
+          <div class="cr-event-actions">
+            <button type="button" id="career-enter" class="cr-btn cr-btn--primary cr-btn--enter" data-action="enter" data-event-id="${event.id}" data-can-enter="${entry.canEnter}" ${entry.canEnter && !this.launching ? '' : 'disabled'}>
+              ${this.launching ? 'LOADING GRID…' : esc(enterLabel)} <span aria-hidden="true">→</span>
+            </button>
+            <button type="button" class="cr-btn cr-btn--outline" data-action="garage" data-vehicle-id="${entry.selectedVehicleId ?? suggestedId ?? ''}">GARAGE</button>
+          </div>
+          <div class="cr-enter-note">${selectedVehicleDef ? `Selected car: <b>${esc(selectedVehicleDef.name)}</b> · Tier ${selectedVehicleDef.tier} ${esc(selectedVehicleDef.discipline)}` : 'Select an eligible owned car to enter.'}</div>
         </div>
-        <div class="cr-enter-note">${selectedVehicleDef ? `Selected car: <b>${esc(selectedVehicleDef.name)}</b> · Tier ${selectedVehicleDef.tier} ${esc(selectedVehicleDef.discipline)}` : 'Select an eligible owned car to enter.'}</div>
       </section>`
 
     this.root.innerHTML = `
