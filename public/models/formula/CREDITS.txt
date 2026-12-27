@@ -1,7 +1,7 @@
 APEX RUSH open-wheel models
 ===========================
 
-s-open-wheel.glb  (source file, kept; the game loads apex-gp.glb)
+s-open-wheel.glb  (source file; kept in source-models/formula/, NOT in the game package; the game loads apex-gp.glb)
   Source : "Formula 2 Car High Poly.obj" + .mtl, supplied "formula 2 car.zip"
            (archive also held .blend, .blend1, .fbx and .stl copies of the same
            model; those were not used).
@@ -35,7 +35,7 @@ f2.glb  (APEX FW) - replaced, see below
   Licence: as supplied by the project owner
   Changes: KHR_mesh_quantization decoded to plain float geometry.
 
-f3.glb  (source file, kept; the game loads vortex-fw.glb)
+f3.glb  (source file; kept in source-models/formula/, NOT in the game package; the game loads vortex-fw.glb)
   Source : f3_model.glb, supplied "formula car models.zip"
   Author : "Formula Racer" by vinish.dev (https://vinish.dev/free-3d-models/)
   Licence: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)

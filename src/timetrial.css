@@ -140,7 +140,7 @@ body.tt-open {
   border-radius: 2px;
   background: rgba(82, 214, 255, 0.1);
   color: var(--tt-cyan);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.22em;
 }
@@ -148,7 +148,7 @@ body.tt-open {
 .tt-brand-sub {
   margin-top: 4px;
   color: var(--tt-muted);
-  font-size: 10.5px;
+  font-size: 11px;
   letter-spacing: 0.2em;
   white-space: nowrap;
 }
@@ -180,7 +180,7 @@ body.tt-open {
 
 .tt-linkbtn {
   padding: 7px 12px;
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .tt-scroll {
@@ -204,7 +204,7 @@ body.tt-open {
 .tt-eyebrow {
   margin: 0 0 8px;
   color: var(--tt-accent);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.26em;
 }
@@ -250,7 +250,7 @@ body.tt-open {
 
 .tt-section-kicker {
   color: var(--tt-accent);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.24em;
   margin-bottom: 4px;
@@ -267,7 +267,7 @@ body.tt-open {
 
 .tt-section-sub {
   color: var(--tt-dim);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.18em;
   text-align: right;
@@ -291,7 +291,7 @@ body.tt-open {
 
 .tt-notice b {
   color: #d9f6ff;
-  font-size: 10.5px;
+  font-size: 11px;
   letter-spacing: 0.16em;
 }
 
@@ -360,7 +360,7 @@ body.tt-open {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.16em;
   color: var(--tt-dim);
@@ -436,7 +436,7 @@ body.tt-open {
 
 .tt-circuit-sub {
   color: var(--tt-dim);
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.12em;
 }
@@ -452,7 +452,7 @@ body.tt-open {
 
 .tt-circuit-pb span {
   color: var(--tt-dim);
-  font-size: 8.5px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.16em;
 }
@@ -468,7 +468,7 @@ body.tt-open {
 .tt-circuit-pb em {
   color: var(--tt-muted);
   font-style: normal;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.1em;
 }
@@ -476,7 +476,7 @@ body.tt-open {
 .tt-circuit-req,
 .tt-circuit-shared {
   color: var(--tt-dim);
-  font-size: 8.5px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.12em;
 }
@@ -575,7 +575,7 @@ body.tt-open {
 
 .tt-vehicle-meta {
   color: var(--tt-dim);
-  font-size: 8.5px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.1em;
   white-space: nowrap;
@@ -585,7 +585,7 @@ body.tt-open {
 
 .tt-vehicle-pb {
   color: var(--tt-accent-2);
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.1em;
   font-variant-numeric: tabular-nums;
@@ -594,7 +594,7 @@ body.tt-open {
 .tt-vehicle-status {
   flex: 0 0 auto;
   color: var(--tt-muted);
-  font-size: 8px;
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.12em;
   text-align: right;
@@ -613,7 +613,7 @@ body.tt-open {
   gap: 12px;
   margin-top: 12px;
   color: var(--tt-dim);
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.06em;
 }
 
@@ -645,14 +645,14 @@ body.tt-open {
 
 .tt-setting-label {
   color: var(--tt-muted);
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.2em;
 }
 
 .tt-setting-value {
   color: var(--tt-accent-2);
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.14em;
 }
@@ -667,7 +667,7 @@ body.tt-open {
   font: inherit;
   cursor: pointer;
   padding: 7px 11px;
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.12em;
   color: var(--tt-muted);
@@ -694,7 +694,7 @@ body.tt-open {
 .tt-setting-note {
   margin: 7px 0 0;
   color: var(--tt-dim);
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1.45;
 }
 
@@ -733,7 +733,7 @@ body.tt-open {
 
 .tt-start-kicker {
   color: var(--tt-accent);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.2em;
 }
@@ -758,7 +758,7 @@ body.tt-open {
   gap: 6px 14px;
   margin-top: 7px;
   color: var(--tt-muted);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.12em;
 }
@@ -839,7 +839,7 @@ body.tt-open {
 .tt-footnote {
   margin: 12px 0 0;
   color: var(--tt-dim);
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1.5;
   letter-spacing: 0.03em;
 }
@@ -903,14 +903,14 @@ body.tt-open {
 }
 
 .tt-hud-kicker {
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.22em;
   color: var(--tt-accent, #ff8a2a);
 }
 
 .tt-hud-lap {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.14em;
   color: var(--tt-accent-2, #ffb257);
@@ -920,7 +920,7 @@ body.tt-open {
 .tt-hud-session {
   margin-top: 3px;
   font-family: var(--mono, ui-monospace, Consolas, monospace);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.06em;
   color: rgba(244, 239, 228, 0.62);
@@ -936,7 +936,7 @@ body.tt-open {
 }
 
 .tt-hud-label {
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.18em;
   color: rgba(244, 239, 228, 0.5);
@@ -969,7 +969,7 @@ body.tt-open {
 }
 
 .tt-hud-times span {
-  font-size: 8px;
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.16em;
   color: rgba(244, 239, 228, 0.46);
@@ -1018,7 +1018,7 @@ body.tt-open {
   border: 1px solid rgba(82, 214, 255, 0.36);
   background: rgba(82, 214, 255, 0.1);
   color: #a9e9ff;
-  font-size: 8px;
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.12em;
   white-space: nowrap;
@@ -1038,7 +1038,7 @@ body.tt-open {
   border-radius: 4px;
   background: rgba(255, 107, 94, 0.12);
   color: #ffb3aa;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.12em;
   text-align: center;
@@ -1053,7 +1053,7 @@ body.tt-open {
 }
 
 .tt-hud-sec-head span {
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.18em;
   color: rgba(244, 239, 228, 0.55);
@@ -1097,7 +1097,7 @@ body.tt-open {
 }
 
 .tt-hud-sec-top span {
-  font-size: 8px;
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.12em;
   color: rgba(244, 239, 228, 0.55);
@@ -1106,7 +1106,7 @@ body.tt-open {
 .tt-sec-delta {
   font-family: var(--mono, ui-monospace, Consolas, monospace);
   font-style: normal;
-  font-size: 8.5px;
+  font-size: 11px;
   font-weight: 700;
   color: rgba(244, 239, 228, 0.55);
   font-variant-numeric: tabular-nums;
@@ -1130,7 +1130,7 @@ body.tt-open {
 }
 
 .tt-sec-pb {
-  font-size: 7.5px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.04em;
   color: rgba(244, 239, 228, 0.42);
@@ -1249,7 +1249,7 @@ body.tt-open {
 
 .tt-kicker {
   color: var(--tt-accent);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.24em;
 }
@@ -1259,7 +1259,7 @@ body.tt-open {
   border: 1px solid var(--tt-line-strong);
   border-radius: 2px;
   color: var(--tt-muted);
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.16em;
 }
@@ -1292,7 +1292,7 @@ body.tt-open {
 .tt-res-meta {
   margin-top: 6px;
   color: var(--tt-muted);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.16em;
 }
@@ -1324,7 +1324,7 @@ body.tt-open {
 
 .tt-res-record-kicker {
   color: var(--tt-gold);
-  font-size: 8.5px;
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.2em;
 }
@@ -1345,7 +1345,7 @@ body.tt-open {
 .tt-res-record-gain {
   color: var(--tt-green);
   font-style: normal;
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.14em;
 }
@@ -1378,7 +1378,7 @@ body.tt-open {
 
 .tt-stat-label {
   color: var(--tt-dim);
-  font-size: 8px;
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.14em;
   line-height: 1.3;
@@ -1432,7 +1432,7 @@ body.tt-open {
 
 .tt-panel-title {
   color: #fff;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 800;
   font-style: italic;
   letter-spacing: 0.16em;
@@ -1440,7 +1440,7 @@ body.tt-open {
 
 .tt-panel-sub {
   color: var(--tt-dim);
-  font-size: 8.5px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.12em;
   text-align: right;
@@ -1455,7 +1455,7 @@ body.tt-open {
 .tt-table th {
   padding: 5px 8px;
   color: var(--tt-dim);
-  font-size: 8px;
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.14em;
   text-align: left;
@@ -1504,13 +1504,13 @@ body.tt-open {
 
 .tt-td-sec {
   font-family: var(--mono, ui-monospace, Consolas, monospace);
-  font-size: 10px;
+  font-size: 11px;
   color: var(--tt-dim);
   white-space: nowrap;
 }
 
 .tt-td-status {
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.1em;
   white-space: nowrap;
@@ -1526,7 +1526,7 @@ body.tt-open {
   padding: 1px 5px;
   border-radius: 2px;
   font-family: var(--tt-font);
-  font-size: 8px;
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.1em;
   vertical-align: middle;
@@ -1542,7 +1542,7 @@ body.tt-open {
   padding-top: 8px;
   border-top: 1px solid var(--tt-line);
   color: var(--tt-dim);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.4;
 }
 
@@ -1562,7 +1562,7 @@ body.tt-open {
 
 .tt-res-dl dt {
   color: var(--tt-dim);
-  font-size: 8.5px;
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.14em;
 }
@@ -1570,7 +1570,7 @@ body.tt-open {
 .tt-res-dl dd {
   margin: 0;
   color: var(--tt-text);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-align: right;
@@ -1581,7 +1581,7 @@ body.tt-open {
   padding-top: 9px;
   border-top: 1px solid var(--tt-line);
   color: var(--tt-dim);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.45;
 }
 

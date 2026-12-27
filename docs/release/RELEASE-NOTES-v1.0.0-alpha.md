@@ -1,11 +1,13 @@
 # APEX RUSH v1.0.0-alpha — Public Alpha Release Notes
 
-Release: **APEX RUSH v1.0.0-alpha** (Public Alpha Release Candidate 1)
+Release: **APEX RUSH v1.0.0-alpha** (Public Alpha)
 Date: 26 December 2026
-Base commit: `2c9149d` on `main`, plus the RC changes listed in
-`docs/PUBLIC-ALPHA-RC1-REPORT.md`.
-Status: **READY WITH KNOWN LIMITATIONS**. Committed, pushed and deployed to
-`https://apex-rush.freebuff.site` on 26 December 2026.
+Deployed build: commit `7a6ac89` on `main` (the RC1 build `8752659` plus the
+post-deployment alpha pass below).
+Status: **DEPLOYED WITH KNOWN LIMITATIONS** to
+`https://apex-rush.freebuff.site` on 26 December 2026 (production deploy
+23:02 UTC). The live site serves `assets/index-BmFkzvqx.js` and
+`assets/index-ocC_lWuO.css`.
 
 ## What this release is
 
@@ -53,6 +55,30 @@ Release Candidate 1 changes:
 - New release documents in `docs/release/` and the RC1 report
   `docs/PUBLIC-ALPHA-RC1-REPORT.md`.
 
+## Post-deployment alpha pass (commit `7a6ac89`, deployed 26 December 2026)
+
+These changes do not change gameplay rules, physics, AI, rewards, prices,
+vehicles, tracks or save fields. Full details are in
+`docs/PUBLIC-ALPHA-POST-DEPLOYMENT-REPORT.md`.
+
+- **Faster menu start:** the menu now waits only for the selected showroom
+  car (about 0.36 MB on a new save). The other 10 car models load in the
+  background, once each, and finish before a race grid is built. A boot
+  loading screen shows while the menu starts. The showroom shows
+  `LOADING VEHICLE MODEL…` while a newly selected car model loads.
+- **Asset caching:** the Worker long-caches content-hashed `/assets/` files
+  for one year (`immutable`). HTML, the SPA fallback and unhashed files
+  (`/models/`) keep ETag revalidation. API replies stay `no-store`.
+- **Smaller first download:** the Career screen, Time Trial screen and their
+  data load on first open. The 296 kB `records` chunk is gone; first-load app
+  JavaScript is about 363 kB (111 kB gzip), down from 429 kB (128 kB gzip).
+- **Career Tier S header:** counts won World titles (0 / 3 to 3 / 3) and shows
+  100% only when all three are won.
+- **Direct-link weather:** `?play=1&weather=rain` (or `clear`) now wins over
+  the saved start weather. Without the parameter the saved setting is used.
+- No change to the stat-sheet top speed: it already matched measured physics
+  in this build.
+
 ## Save data
 
 No save field was added, removed or renamed. Saves from earlier builds load in
@@ -60,8 +86,8 @@ this build (`apex-rush.save.v1`; Time Trial records use their own keys).
 
 ## How to run
 
-Published build: `https://apex-rush.freebuff.site` (the next approved deploy
-publishes this alpha).
+Published build: `https://apex-rush.freebuff.site` (live, deployed 26 December
+2026).
 
 Local development:
 

@@ -304,7 +304,7 @@ export class Game {
       const hint = container.querySelector<HTMLElement>('#hud-hint')
       if (hint) {
         hint.innerHTML =
-          '↑ / ↓ &nbsp;throttle &amp; brake&nbsp;&nbsp;·&nbsp;&nbsp;← / → &nbsp;steer&nbsp;&nbsp;·&nbsp;&nbsp;SHIFT &nbsp;nitro&nbsp;&nbsp;·&nbsp;&nbsp;SPACE &nbsp;drift&nbsp;&nbsp;·&nbsp;&nbsp;C &nbsp;camera&nbsp;&nbsp;·&nbsp;&nbsp;ESC &nbsp;pause&nbsp;&nbsp;·&nbsp;&nbsp;R &nbsp;reset'
+          '↑ / ↓ &nbsp;throttle &amp; brake&nbsp;&nbsp;·&nbsp;&nbsp;← / → &nbsp;steer&nbsp;&nbsp;·&nbsp;&nbsp;SHIFT &nbsp;nitro&nbsp;&nbsp;·&nbsp;&nbsp;SPACE &nbsp;drift&nbsp;&nbsp;·&nbsp;&nbsp;C &nbsp;camera&nbsp;&nbsp;·&nbsp;&nbsp;ESC / P &nbsp;pause&nbsp;&nbsp;·&nbsp;&nbsp;R &nbsp;reset'
       }
     }
     this.input = new Input(bindingsForPreset(settings.controls.preset))

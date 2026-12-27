@@ -12,14 +12,16 @@
 | Nitro | `Shift` (left or right) |
 | Change camera | `C` |
 | Reset car to track | `R` |
-| Pause / resume | `Esc` |
+| Pause / resume | `P` or `Esc` |
 
 Keyboard layout can be set in **Settings → Controls**: `BOTH`, `WASD` or
 `ARROWS`.
 
 ## Touch (phones and tablets)
 
-Touch controls appear when the device has a coarse pointer or a touch screen.
+Touch controls appear on touch-first devices (coarse pointer and no hover,
+for example phones and tablets). On a desktop or laptop with a mouse, the
+keyboard controls are shown, even if the screen also has touch support.
 
 | Button | Action |
 | --- | --- |
@@ -48,8 +50,9 @@ The menu footer shows the navigation hints:
 ## Race start and pause
 
 - The race starts with a countdown; wait for `GO`.
-- `Esc` or touch `PAUSE` opens the pause panel: RESUME, AUDIO, SETTINGS and
+- `P`, `Esc` or touch `PAUSE` opens the pause panel: RESUME, AUDIO, SETTINGS and
   EXIT TO MENU, plus climate controls (time, weather, effects quality).
-- In Career Mode, ENTER RACE is in the round card and, on screens 640 px wide
-  or less, also in the bottom bar.
+- In Career Mode, ENTER RACE is pinned at the bottom of the Career scroll
+  area on desktop windows wider than 1180 px. On screens 1180 px wide or
+  less, including phones and small windows, it is also in the bottom bar.
 - Touch buttons work only while pressed (hold GAS to accelerate).

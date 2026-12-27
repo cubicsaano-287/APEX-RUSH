@@ -15,7 +15,8 @@ export const DEFAULT_BINDINGS: Readonly<Record<InputBinding, readonly string[]>>
   handbrake: ['Space'],
   nitro: ['ShiftLeft', 'ShiftRight'],
   camera: ['KeyC'],
-  pause: ['Escape'],
+  // P is an alternate pause key: in browser fullscreen Escape leaves fullscreen.
+  pause: ['Escape', 'KeyP'],
   reset: ['KeyR'],
 }
 
@@ -118,9 +119,12 @@ export class Input {
   /** Create on-screen buttons for touch devices. */
   attachTouchControls(parent: HTMLElement): void {
     if (this.touchRoot) return
+    // Show touch controls only on a touch-first device (phone or tablet).
+    // A touchscreen laptop with a mouse reports fine pointer and hover, so it
+    // keeps the keyboard controls and is not switched to the mobile layout.
     const isTouch =
       typeof window.matchMedia === 'function' &&
-      (window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window)
+      window.matchMedia('(pointer: coarse) and (hover: none)').matches
     if (!isTouch) return
 
     document.body.classList.add('has-touch')

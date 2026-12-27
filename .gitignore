@@ -25,3 +25,4 @@ dist-ssr
 /freebuff-sites-build/
 
 .wrangler
+dist-cg

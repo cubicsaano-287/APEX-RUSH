@@ -20,6 +20,9 @@ import type { WheelStyleId } from '../vehicles/types'
  *   small canvas texture per paint colour / wheel style.
  */
 
+/** Model folder relative to the app base (works at the site root and in a subfolder build). */
+const MODEL_BASE = `${import.meta.env.BASE_URL}models/`
+
 export type ImportedModelId = 'f2' | 'f3' | 'send' | 'agt' | 'sgt' | 'sow' | 'k07' | 'tr' | 'tgt' | 'kge' | 'vgt'
 
 /** Garage vehicle id -> imported model. */
@@ -72,7 +75,7 @@ const MODELS: readonly ImportedModelConfig[] = [
     // supplied "Formula 2 Car High Poly" OBJ, built by scripts/buildOpenWheelModels.ts
     // (see public/models/formula/CREDITS.txt).
     id: 'sow',
-    url: '/models/formula/apex-gp.glb',
+    url: MODEL_BASE + 'formula/apex-gp.glb',
     wheelNodes: ['wheel_0', 'wheel_1', 'wheel_2', 'wheel_3'],
     paintMaterials: ['Body'],
     rimMaterials: ['Rims'],
@@ -90,7 +93,7 @@ const MODELS: readonly ImportedModelConfig[] = [
   },
   {
     id: 'f2',
-    url: '/models/formula/f2.glb',
+    url: MODEL_BASE + 'formula/f2.glb',
     wheelNodes: ['wheel_0', 'wheel_1', 'wheel_2', 'wheel_3'],
     paintMaterials: ['pm_palette'],
     rimMaterials: ['pm_palette'],
@@ -116,7 +119,7 @@ const MODELS: readonly ImportedModelConfig[] = [
     // C-tier open-wheel (vortex-fw). Low-poly family restyle of f3.glb, built
     // by scripts/buildOpenWheelModels.ts (see public/models/formula/CREDITS.txt).
     id: 'f3',
-    url: '/models/formula/vortex-fw.glb',
+    url: MODEL_BASE + 'formula/vortex-fw.glb',
     wheelNodes: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'],
     paintMaterials: ['Paint_Red'],
     rimMaterials: ['Rim_Black'],
@@ -132,7 +135,7 @@ const MODELS: readonly ImportedModelConfig[] = [
     // own Talon palette, glossier paint and "44" door roundels
     // (see scripts/buildDerivedModels.ts).
     id: 'tgt',
-    url: '/models/cars/talon-gt.glb',
+    url: MODEL_BASE + 'cars/talon-gt.glb',
     wheelNodes: ['wheel_0', 'wheel_1', 'wheel_2', 'wheel_3'],
     paintMaterials: ['pm_palette'],
     rimMaterials: ['pm_palette'],
@@ -156,7 +159,7 @@ const MODELS: readonly ImportedModelConfig[] = [
   {
     // S-tier endurance prototype (sovereign-24)
     id: 'send',
-    url: '/models/cars/s-tier-endurance.glb',
+    url: MODEL_BASE + 'cars/s-tier-endurance.glb',
     wheelNodes: ['wheel_0', 'wheel_1', 'wheel_2', 'wheel_3'],
     paintMaterials: ['pm_palette'],
     rimMaterials: ['pm_palette'],
@@ -182,7 +185,7 @@ const MODELS: readonly ImportedModelConfig[] = [
     // with its own Kestrel palette, glossier paint and "07" door roundels
     // (see scripts/buildDerivedModels.ts).
     id: 'k07',
-    url: '/models/cars/kestrel-07.glb',
+    url: MODEL_BASE + 'cars/kestrel-07.glb',
     wheelNodes: ['wheel_0', 'wheel_1', 'wheel_2', 'wheel_3'],
     paintMaterials: ['pm_palette'],
     rimMaterials: ['pm_palette'],
@@ -209,7 +212,7 @@ const MODELS: readonly ImportedModelConfig[] = [
     // fenders, a shark fin, a rear light bar and "21" door roundels
     // (see scripts/buildDerivedModels.ts).
     id: 'vgt',
-    url: '/models/cars/vesper-gt.glb',
+    url: MODEL_BASE + 'cars/vesper-gt.glb',
     wheelNodes: ['wheel_0', 'wheel_1', 'wheel_2', 'wheel_3'],
     paintMaterials: ['pm_palette'],
     rimMaterials: ['pm_palette'],
@@ -235,7 +238,7 @@ const MODELS: readonly ImportedModelConfig[] = [
     // S-tier-endurance.glb with its own Kestrel palette, glossier paint and
     // "12" wing endplates (see scripts/buildDerivedModels.ts).
     id: 'kge',
-    url: '/models/cars/kestrel-enduro.glb',
+    url: MODEL_BASE + 'cars/kestrel-enduro.glb',
     wheelNodes: ['wheel_0', 'wheel_1', 'wheel_2', 'wheel_3'],
     paintMaterials: ['pm_palette'],
     rimMaterials: ['pm_palette'],
@@ -264,7 +267,7 @@ const MODELS: readonly ImportedModelConfig[] = [
     // S-tier-endurance.glb with its own Talon palette, carbon wing, cream
     // endplates with "62" and glossier paint (see scripts/buildDerivedModels.ts).
     id: 'tr',
-    url: '/models/cars/talon-r.glb',
+    url: MODEL_BASE + 'cars/talon-r.glb',
     wheelNodes: ['wheel_0', 'wheel_1', 'wheel_2', 'wheel_3'],
     paintMaterials: ['pm_palette'],
     rimMaterials: ['pm_palette'],
@@ -291,7 +294,7 @@ const MODELS: readonly ImportedModelConfig[] = [
   {
     // A-tier GT (aurelia-rs), rebuilt from A-tier-gt.stl with a livery overlay and wheels.
     id: 'agt',
-    url: '/models/cars/a-tier-gt.glb',
+    url: MODEL_BASE + 'cars/a-tier-gt.glb',
     wheelNodes: ['wheel_0', 'wheel_1', 'wheel_2', 'wheel_3'],
     paintMaterials: ['paint'],
     rimMaterials: ['rim'],
@@ -302,7 +305,7 @@ const MODELS: readonly ImportedModelConfig[] = [
   {
     // S-tier GT (sovereign-s), rebuilt from S-tier-gt.stl (nose now faces +Z) with a livery overlay.
     id: 'sgt',
-    url: '/models/cars/s-tier-gt.glb',
+    url: MODEL_BASE + 'cars/s-tier-gt.glb',
     wheelNodes: ['wheel_0', 'wheel_1', 'wheel_2', 'wheel_3'],
     paintMaterials: ['paint'],
     rimMaterials: ['rim'],
@@ -431,6 +434,29 @@ export function preloadImportedModels(): Promise<void> {
   return preloadPromise
 }
 
+let backgroundPaused = false
+let releaseBackground: (() => void) | null = null
+
+function waitForBackground(): Promise<void> {
+  if (!backgroundPaused) return Promise.resolve()
+  return new Promise((resolve) => {
+    releaseBackground = resolve
+  })
+}
+
+/** Hold the background car-model queue while a race starts (its own models go first). */
+export function pauseBackgroundModelLoading(): void {
+  backgroundPaused = true
+}
+
+/** Let the background queue continue (for example after a failed race launch). */
+export function resumeBackgroundModelLoading(): void {
+  backgroundPaused = false
+  const release = releaseBackground
+  releaseBackground = null
+  release?.()
+}
+
 /** Load the remaining car models in the background after the menu is usable. */
 export function preloadRemainingImportedModels(): Promise<void> {
   const order: ImportedModelId[] = [...BACKGROUND_ORDER, ...MODELS.map((config) => config.id)]
@@ -440,7 +466,10 @@ export function preloadRemainingImportedModels(): Promise<void> {
     if (seen.has(id)) continue
     seen.add(id)
     if (templates.has(id)) continue
-    chain = chain.then(() => loadImportedModel(id))
+    chain = chain.then(async () => {
+      await waitForBackground()
+      await loadImportedModel(id)
+    })
   }
   return chain
 }

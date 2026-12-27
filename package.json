@@ -11,6 +11,7 @@
     "selfcheck": "bun src/dev/selfcheck.ts",
     "careerSim": "bun src/dev/careerSim.ts",
     "build:site": "tsc && vite build && bun scripts/buildSite.ts",
+    "build:cg": "tsc && vite build --mode crazygames",
     "onlineSmoke": "bun src/dev/onlineSmoke.ts"
   },
   "devDependencies": {

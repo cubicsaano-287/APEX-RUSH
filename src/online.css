@@ -6,7 +6,7 @@
 .tt-circuit-wr {
   margin-top: 2px;
   color: var(--tt-cyan, #52d6ff);
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.08em;
   white-space: nowrap;
@@ -43,7 +43,7 @@
   background: rgba(255, 255, 255, 0.03);
   color: var(--tt-muted, #9aa6b4);
   font: inherit;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.12em;
   cursor: pointer;
@@ -83,7 +83,7 @@
 
 .tt-online-filter-label {
   color: var(--tt-dim, #6d7885);
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.16em;
 }
@@ -105,7 +105,7 @@
 
 .tt-online-banner b {
   color: #d9f6ff;
-  font-size: 10.5px;
+  font-size: 11px;
   letter-spacing: 0.14em;
 }
 
@@ -149,7 +149,7 @@
 
 .tt-online-rival-flag {
   color: var(--tt-cyan, #52d6ff);
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.16em;
 }
@@ -169,7 +169,7 @@
   background: transparent;
   color: var(--tt-muted, #9aa6b4);
   font: inherit;
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.12em;
   cursor: pointer;
@@ -201,7 +201,7 @@
 
 .tt-online-wr-flag {
   color: var(--tt-gold, #ffd36a);
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.18em;
 }
@@ -247,7 +247,7 @@
   border-radius: 3px;
   background: rgba(0, 0, 0, 0.25);
   color: var(--tt-text, #f3eee3);
-  font-size: 10.5px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -256,7 +256,7 @@
   margin-right: 4px;
   color: var(--tt-dim, #6d7885);
   font-style: normal;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.1em;
 }
@@ -264,7 +264,7 @@
 .tt-online-meta {
   margin-bottom: 8px;
   color: var(--tt-dim, #6d7885);
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.14em;
 }
@@ -286,7 +286,7 @@
   padding: 8px 10px;
   text-align: left;
   color: var(--tt-dim, #6d7885);
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.14em;
   border-bottom: 1px solid var(--tt-line, rgba(255, 255, 255, 0.085));
@@ -332,7 +332,7 @@
   margin-left: 4px;
   color: var(--tt-accent, #ff8a2a);
   font-style: normal;
-  font-size: 8.5px;
+  font-size: 11px;
   letter-spacing: 0.12em;
 }
 
@@ -350,14 +350,14 @@
 .tt-online-car small {
   display: block;
   color: var(--tt-dim, #6d7885);
-  font-size: 8.5px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.08em;
 }
 
 .tt-online-date {
   color: var(--tt-dim, #6d7885);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.06em;
 }
@@ -371,7 +371,7 @@
   display: inline-block;
   margin: 1px 8px 1px 0;
   color: var(--tt-muted, #9aa6b4);
-  font-size: 10px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -387,7 +387,7 @@
   background: rgba(82, 214, 255, 0.08);
   color: var(--tt-cyan, #52d6ff);
   font: inherit;
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.12em;
   cursor: pointer;
@@ -434,7 +434,7 @@
 
 .tt-online-me-flag {
   color: var(--tt-accent-2, #ffb257);
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.16em;
 }
@@ -455,7 +455,7 @@
   margin-left: auto;
   color: var(--tt-dim, #6d7885);
   font-style: normal;
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.06em;
 }
 
@@ -480,7 +480,7 @@
 .tt-online-foot {
   margin: 12px 0 0;
   color: var(--tt-dim, #6d7885);
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1.55;
 }
 
@@ -550,7 +550,7 @@
   .tt-online-tab,
   .tt-online-refresh {
     padding: 7px 10px;
-    font-size: 9.5px;
+    font-size: 11px;
   }
 
   .tt-online-wr-time {
@@ -603,7 +603,7 @@
 
 .tt-online-season-flag {
   color: var(--tt-gold, #ffd36a);
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.16em;
 }
@@ -618,7 +618,7 @@
 .tt-online-season-body em {
   color: var(--tt-dim, #6d7885);
   font-style: normal;
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1.45;
 }
 
@@ -630,7 +630,7 @@
   background: rgba(255, 211, 106, 0.1);
   color: var(--tt-gold, #ffd36a);
   font: inherit;
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.12em;
   cursor: pointer;
@@ -694,7 +694,7 @@
   flex-wrap: wrap;
   gap: 4px 12px;
   color: var(--tt-gold, #ffd36a);
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.16em;
 }
@@ -702,7 +702,7 @@
 .tt-online-favs-head em {
   color: var(--tt-dim, #6d7885);
   font-style: normal;
-  font-size: 9px;
+  font-size: 11px;
   letter-spacing: 0.1em;
 }
 
@@ -743,7 +743,7 @@
 
 .tt-online-fav-car {
   color: var(--tt-dim, #6d7885);
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.04em;
 }
 

@@ -1,11 +1,12 @@
 # APEX RUSH v1.0.0-alpha — Release Checklist
 
-Date: 26 December 2026. Build: production static build from the working tree on
-top of commit `2c9149d` (RC changes uncommitted). Test scripts and JSON output
-are in `C:/Users/cubicsaano7832/AppData/Local/Temp/apex-models/career-out/`
+Date: 26 December 2026. This checklist was first written for RC1 on top of
+commit `2c9149d` and was updated for the deployed post-deployment build
+(commit `7a6ac89`, live since 23:02 UTC on 26 December 2026). Test scripts and
+JSON output are in `C:/Users/cubicsaano7832/AppData/Local/Temp/apex-models/career-out/`
 (not in the repository).
 
-Result: **PASS** = checked in this RC pass or in a named earlier report on the
+Result: **PASS** = checked in this pass or in a named earlier report on the
 same code; **FAIL** = check failed; **UNVERIFIED** = no test was possible.
 
 ## 1. Automated logic checks (run today on the RC tree)
@@ -36,7 +37,10 @@ same code; **FAIL** = check failed; **UNVERIFIED** = no test was possible.
 | Save data persistence | PASS | `selfcheck`; `rcSmoke` today: a settings change survives reload; Career/end-of-run saves reload in the full drive |
 | Browser console errors | PASS with note | Desktop `rcSmoke` today: 0 exceptions, 0 failed requests; the only console error is `POST /api/players` 404 on `vite preview` (no Worker there; expected, not a product bug). Mobile: 0 errors. Live site: 0 errors (`live.ts` 3/3 at `2c9149d`) |
 | Runtime exceptions | PASS | 0 in desktop and mobile RC runs |
-| Loading failures | PASS | All index assets and 13 GLB models present and loaded; `netFails` empty |
+| Loading failures | PASS | All index assets and the 11 used GLB models present and loaded; `netFails` empty on local and live runs |
+| Lazy Career / Time Trial screens | PASS | `postPerf.ts` 14/14 local and 14/14 live; Career and Time Trial open from the menu after lazy load |
+| Direct-link weather (`?weather=rain`) | PASS | `postPerf.ts` live: rain on the link, saved weather without the parameter |
+| Tier S Career header | PASS | `postWorkerCache.ts` 15/15 logic checks (0 / 3 = 0%, 1 / 3 = 33%, 3 / 3 = 100%) |
 
 ## 3. Cross-platform checks
 
@@ -52,7 +56,7 @@ same code; **FAIL** = check failed; **UNVERIFIED** = no test was possible.
 | Touch controls | PASS (emulation) | 9 touch buttons in viewport portrait and landscape; GAS, steer, pause by real touch events |
 | Menu navigation | PASS | All 6 menu screens open with a real click, with content and no horizontal overflow (Chrome, Edge, GPU Chrome, mobile emulation) |
 | HUD positioning | PASS | HUD panels in viewport at 1280×720, 1024×600, 800×600, 390×844, 844×390 |
-| Performance and loading | PASS with limits | 59.7 fps hardware GL desktop; ~17.6 MB models before first menu; real mobile fps not measured |
+| Performance and loading | PASS with limits | 59.7 fps hardware GL desktop (RC pass); menu waits only for the selected car (0.36 MB); the other 10 models load in the background; 600 kbps throttled menu 9.75 s; real mobile fps not measured |
 | Audio behaviour | PARTIAL / UNVERIFIED audible output | AudioContext exists and is `running`, no exceptions; headless has no sound device, so audible playback was not checked |
 | Screen resizing and orientation | PASS | Desktop in-race resize 800×600 → 1024×600 → 1280×720; mobile rotation 390×844 ↔ 844×390 while racing (canvas, HUD, touch layer) |
 
@@ -60,15 +64,15 @@ same code; **FAIL** = check failed; **UNVERIFIED** = no test was possible.
 
 | Check | Result | Evidence |
 | --- | --- | --- |
-| Initial loading | PASS with note | Menu nav DCL 93 ms, load 93 ms on local preview (GPU Chrome); menu usable in 2.5 s wall incl. navigation; 19 resources, 17.6 MB |
-| Asset loading and caching | PASS with note | All assets load; live site serves ETag and answers `304 Not Modified` on revalidation; `max-age=0, must-revalidate` (no long cache) |
+| Initial loading | PASS | Menu usable in 0.87–2.09 s wall on local preview (GPU Chrome) with only the selected car model; all 11 models load once in the background; 600 kbps throttled menu usable in 9.75 s with 1 model; live menu reached in 2.09 s in the accessibility check |
+| Asset loading and caching | PASS | Live site: hashed `/assets/*` return `public, max-age=31536000, immutable` with ETag and `304 Not Modified` on revalidation; HTML, SPA fallback and `/models/*` return `public, max-age=0, must-revalidate` with ETag; API `no-store` |
 | Memory usage | PASS (headless) | JS heap 31.5 MB used / 84.7 MB total after race start (GPU Chrome); 14.0 MB used with software GL; 2,679–2,966 DOM nodes |
 | Rendering performance | PASS (desktop headless) | 59.7 fps at 1280×720 with hardware GL; software GL about 0.7–1 fps (test-environment limit) |
 | Frame-rate stability | PASS (headless) | 3 s sample; `rcSmoke` measurement |
 | Physics performance | PASS (from earlier report) | 0.29–1.14 ms per `driver.step` + `fixedStep` for all cars (`docs/CAREER-PLAYTHROUGH-REPORT.md` §4, §5). 16.7 ms budget at 60 Hz |
 | AI performance | PASS (from earlier report) | Included in the step cost above; no permanent stalls in 38/42 races |
 | Mobile performance | UNVERIFIED | Only desktop-Chromium emulation was possible; no real Android/iOS device |
-| Production bundle size | PASS with note | `dist/` 25 MB: assets 4.7 MB (JS/CSS) + models 21 MB; entry gzip 36 kB, career chunk gzip 92 kB |
+| Production bundle size | PASS with note | `dist/` 25 MB: assets 4.7 MB (JS/CSS) + models 21 MB. First-load app JS about 363 kB (111 kB gzip), down from 429 kB (128 kB gzip); the 296 kB `records` chunk is gone; largest app chunk `garage` 182 kB (54 kB gzip) |
 
 ## 5. Production build
 
@@ -96,15 +100,23 @@ same code; **FAIL** = check failed; **UNVERIFIED** = no test was possible.
 | Release checklist | DONE | this file |
 | RC1 report | DONE | `docs/PUBLIC-ALPHA-RC1-REPORT.md` |
 | Existing documentation preserved | PASS | No existing doc changed or removed |
-| Commit / push / deploy | DONE | Approved by the user. RC1 commit `8752659` pushed to `main`; deployed to preview, then to production at 22:15:34 UTC on 26 December 2026 |
-| Live site after deploy | PASS | `https://apex-rush.freebuff.site` serves `index-m7N-qUUT.js` + `index-NzCt4TNz.css` (RC build), `published: true`; `/api/health` 200, leaderboard 200, deep path 200; `rcCareer.ts` on the live site 18/18 incl. a real click on the pinned ENTER RACE |
+| Public alpha notes | DONE | `docs/PUBLIC-ALPHA.md` |
+| External tester guide | DONE | `docs/EXTERNAL-TESTING-GUIDE.md` |
+| External testing feedback template | DONE | `docs/EXTERNAL-TESTING-FEEDBACK.md` |
+| External testing preparation report | DONE | `docs/EXTERNAL-TESTING-PREPARATION-REPORT.md` |
+| Commit / push / deploy | DONE | Approved by the user. RC1 `8752659` deployed at 22:15 UTC; post-deployment commit `7a6ac89` pushed to `main`, preview `23:01:42 UTC`, production `23:02:39 UTC` on 26 December 2026; docs commit `19a475f` pushed |
+| Live site after deploy | PASS | `https://apex-rush.freebuff.site` serves `assets/index-BmFkzvqx.js` + `assets/index-ocC_lWuO.css` (commit `7a6ac89`), `published: true`; `/api/health` 200, leaderboard 200, deep path 200; `postPerf.ts` live 14/14; `rcCareer.ts` live 18/18; external accessibility check `externalCheck.ts` live 23/23 (desktop + mobile emulation, controls, no dev text) |
 | GitHub release | NOT CREATED | Not requested |
 
 ## 7. Open items before or during public alpha
 
 1. Test on at least one real Android phone and one real iPhone (and Firefox
    on desktop if Firefox is supported).
-2. Listen to the audio on a real device (load, engine, music/ambience, UI).
-3. Decide on the ~17.6 MB model preload and asset cache headers (hosting
-   setting).
+2. Listen to the audio on a real device (load, engine, ambience, UI).
+3. Run the external testing sessions and collect real tester feedback
+   (guides prepared; no external testers have tested yet).
 4. Create a GitHub release entry for v1.0.0-alpha if wanted (not created).
+
+Resolved since RC1: the ~17.6 MB model preload is now progressive (menu waits
+only for the selected car) and the Worker sets safe cache headers for
+versioned assets; see `docs/PUBLIC-ALPHA-POST-DEPLOYMENT-REPORT.md`.

@@ -9,9 +9,11 @@ import { MainMenu } from './game/menu/MainMenu'
 import type { GameLaunch } from './game/career/types'
 import {
   ensureImportedModelForVehicle,
-  preloadImportedModels,
+  pauseBackgroundModelLoading,
   preloadRemainingImportedModels,
+  resumeBackgroundModelLoading,
 } from './game/vehicle/ImportedCar'
+import { requiredVehicleIds } from './game/vehicle/raceModels'
 import type { TimeTrialFocus } from './game/timetrial/TimeTrialScreen'
 
 const container = document.getElementById('app')
@@ -41,11 +43,10 @@ const ttFocus: TimeTrialFocus | null = ttTab === 'vehicle' || ttTab === 'circuit
 const urlWeather = params.get('weather')
 const directWeather = urlWeather === 'clear' || urlWeather === 'rain' ? urlWeather : undefined
 
-let allModels: Promise<void> | null = null
-/** Every imported model, loaded once. A race waits for this promise. */
-function allImportedModels(): Promise<void> {
-  if (!allModels) allModels = preloadImportedModels()
-  return allModels
+/** Load only the models this race shows. The rest keep loading in the background. */
+function raceModels(launch?: GameLaunch): Promise<unknown> {
+  const selected = getSave().garage.selectedVehicleId
+  return Promise.all(requiredVehicleIds(launch, selected).map((id) => ensureImportedModelForVehicle(id)))
 }
 
 function showFatal(): void {
@@ -64,6 +65,8 @@ function showFatal(): void {
  * race starts a Career Mode event; otherwise it starts Endless Drive.
  */
 async function launchGame(launch?: GameLaunch): Promise<void> {
+  // Do not let background model downloads compete with the race's own files.
+  pauseBackgroundModelLoading()
   let canvas = container!.querySelector<HTMLCanvasElement>('#game-canvas')
   if (canvas) canvas.remove()
   if (!canvas) {
@@ -75,10 +78,10 @@ async function launchGame(launch?: GameLaunch): Promise<void> {
   const g = getSave().settings.graphics
   const race = launch?.race
   const timeTrial = launch?.timeTrial
-  // A race can use any car (player, rivals, ghosts), so wait for every model.
-  await allImportedModels()
   try {
-    const { Game } = await import('./game/Game')
+    // Wait only for the models this race uses (player, rivals, rival ghost).
+    // The rest of the car models keep loading in the background.
+    const [, { Game }] = await Promise.all([raceModels(launch), import('./game/Game')])
     const game = new Game(container!, canvas, undefined, {
       audio: getAudio(),
       climate: {
@@ -97,6 +100,7 @@ async function launchGame(launch?: GameLaunch): Promise<void> {
     Array.from(container!.children).forEach((el) => {
       if (!el.classList.contains('mm-root')) el.remove()
     })
+    resumeBackgroundModelLoading()
     throw err
   }
 }
@@ -118,7 +122,10 @@ async function startMenu(): Promise<void> {
     if (params.get('career') === '1') menu.openCareer()
     // Return links from Time Trial reload with ?timetrial=1 and reopen the setup screen.
     else if (params.get('timetrial') === '1' || directTimeTrial) menu.openTimeTrial(ttFocus)
-    void preloadRemainingImportedModels()
+    // Let the menu settle first, then load the other cars in the background.
+    window.setTimeout(() => {
+      void preloadRemainingImportedModels()
+    }, 1500)
   } catch (err) {
     console.error(err)
     showFatal()

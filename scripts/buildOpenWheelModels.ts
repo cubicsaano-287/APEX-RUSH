@@ -1,8 +1,8 @@
 /**
  * Low-poly family restyle of the two open-wheel models, keeping their shapes.
  *
- *   public/models/formula/s-open-wheel.glb -> public/models/formula/apex-gp.glb
- *   public/models/formula/f3.glb          -> public/models/formula/vortex-fw.glb
+ *   source-models/formula/s-open-wheel.glb -> public/models/formula/apex-gp.glb
+ *   source-models/formula/f3.glb          -> public/models/formula/vortex-fw.glb
  *
  * The source files stay untouched. The new files keep every vertex position,
  * node, wheel rig and triangle: the shape does NOT change. Only the design:
@@ -19,9 +19,9 @@
 
 import { readFileSync, writeFileSync } from 'node:fs'
 
-const SRC_APEX = 'public/models/formula/s-open-wheel.glb'
+const SRC_APEX = 'source-models/formula/s-open-wheel.glb'
 const OUT_APEX = 'public/models/formula/apex-gp.glb'
-const SRC_VORTEX = 'public/models/formula/f3.glb'
+const SRC_VORTEX = 'source-models/formula/f3.glb'
 const OUT_VORTEX = 'public/models/formula/vortex-fw.glb'
 const ART_APEX = 'scripts/openwheel-livery/apex-gp-decal.png'
 const ART_VORTEX = 'scripts/openwheel-livery/vortex-fw-decal.png'

@@ -56,8 +56,10 @@ the post-deployment validation pass (see
    The browser logs this as a console error. On the hosted site the API
    answers (`/api/health` 200, `/api/leaderboard` 200).
 10. **`/favicon.ico`** is not a file. On the hosted site the SPA fallback
-    answers 200 `text/html`; on `vite preview` it can be a 404 console
-    message. The page icon itself (`/favicon.svg`) loads.
+    answers 200 `text/html`; on `vite preview` and in a static CrazyGames
+    upload it is a 404, which some browsers log as a console message. The
+    page icon itself (`favicon.svg`, linked with `%BASE_URL%`) loads in both
+    builds.
 11. **Test and tool handles stay in the production bundle.**
     `window.__apex`, `__menu`, `__career`, `__timetrial` and the deep links
     `?play=1`, `?tt=1`, `?career=1`, `?timetrial=1` are kept on purpose for
@@ -102,6 +104,19 @@ the post-deployment validation pass (see
   "Start weather" setting (Low).** A valid `?weather=clear` or
   `?weather=rain` on the direct link now wins. Without the parameter the
   saved setting is used.
+
+## CrazyGames build (uncommitted remediation)
+
+- The CrazyGames build is `dist-cg/` (`npm run build:cg`): relative paths, no
+  `/api` calls and no online leaderboards or global ghosts. The Leaderboards
+  screen shows an offline notice; local records, personal ghosts and saved
+  rival ghosts still work. The public site build (`dist/`) keeps online
+  features.
+- The two unused source GLB models are kept in `source-models/formula/` and
+  are not part of either build.
+- Model latencies on the real CrazyGames CDN, the CrazyGames Preview tool and
+  real phones were not tested in the repository environment. See
+  `docs/CRAZYGAMES-COMPLIANCE-REMEDIATION-REPORT.md`.
 
 ## Online service limits
 

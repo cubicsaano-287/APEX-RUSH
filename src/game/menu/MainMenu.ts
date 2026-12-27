@@ -40,6 +40,7 @@ import {
 } from '../vehicles/definitions'
 import type { WheelStyleId } from '../vehicles/types'
 import type { CareerScreen } from '../career/CareerScreen'
+import { pauseBackgroundModelLoading, resumeBackgroundModelLoading } from '../vehicle/ImportedCar'
 import { raceTypeLabel } from '../career/labels'
 import { OnlinePanel } from '../timetrial/TimeTrialOnline'
 import { getCachedWorldRecords } from '../timetrial/online'
@@ -135,7 +136,7 @@ function keyRows(preset: ControlPreset): Array<[string, string]> {
       ['HANDBRAKE', 'SPACE'],
       ['NITRO', 'SHIFT'],
       ['CAMERA', 'C'],
-      ['PAUSE', 'ESC'],
+      ['PAUSE', 'ESC / P'],
       ['RESET CAR', 'R'],
     ]
   }
@@ -148,7 +149,7 @@ function keyRows(preset: ControlPreset): Array<[string, string]> {
       ['HANDBRAKE', 'SPACE'],
       ['NITRO', 'SHIFT'],
       ['CAMERA', 'C'],
-      ['PAUSE', 'ESC'],
+      ['PAUSE', 'ESC / P'],
       ['RESET CAR', 'R'],
     ]
   }
@@ -160,7 +161,7 @@ function keyRows(preset: ControlPreset): Array<[string, string]> {
     ['HANDBRAKE', 'SPACE'],
     ['NITRO', 'SHIFT'],
     ['CAMERA', 'C'],
-    ['PAUSE', 'ESC'],
+    ['PAUSE', 'ESC / P'],
     ['RESET CAR', 'R'],
   ]
 }
@@ -1737,6 +1738,9 @@ export class MainMenu {
     this.busy = true
     this.cue('confirm')
     this.loadingBackHandler = null
+    // Hold the background car queue from the moment of the click, so the
+    // loading screen and the race's own files get the bandwidth first.
+    pauseBackgroundModelLoading()
     const race = launch?.race
     const tt = launch?.timeTrial
 
@@ -1792,6 +1796,7 @@ export class MainMenu {
       this.root.classList.remove('mm-launching')
     } catch (err) {
       console.error(err)
+      resumeBackgroundModelLoading()
       this.root.classList.remove('mm-launching')
       this.loading.classList.add('is-error')
       title.textContent = 'COULD NOT START'
@@ -1803,6 +1808,7 @@ export class MainMenu {
         this.loading.setAttribute('aria-hidden', 'true')
         this.busy = false
         this.loadingBackHandler = null
+        resumeBackgroundModelLoading()
         if (race && this.careerOpen) {
           this.career?.resume()
         } else if (tt && this.timeTrialOpen) {

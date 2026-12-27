@@ -22,6 +22,8 @@ import type { GhostLap } from './types'
 
 const API_BASE = '/api'
 const REQUEST_TIMEOUT_MS = 8000
+/** The CrazyGames build is a static upload with no game API: stay offline. */
+const ONLINE_DISABLED = import.meta.env.MODE === 'crazygames'
 
 const ID_KEY = 'apex-rush.tt.online.v1'
 const LB_CACHE_PREFIX = 'apex-rush.tt.lb.v1.'
@@ -106,6 +108,7 @@ export function clearOnlineIdentity(): void {
 }
 
 async function apiFetch(path: string, init: RequestInit = {}, timeoutMs = REQUEST_TIMEOUT_MS): Promise<Response> {
+  if (ONLINE_DISABLED) throw new OnlineError('OFFLINE', 'Online rankings are not available in this version.')
   const controller = new AbortController()
   const timer = window.setTimeout(() => controller.abort(), timeoutMs)
   try {
