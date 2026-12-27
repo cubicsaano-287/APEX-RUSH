@@ -1,0 +1,8 @@
+APEX RUSH main menu music
+
+Music track: HEADPHONK by Walen
+Source: https://freetouse.com/music
+Royalty Free Background Music
+
+File: public/audio/headphonk.mp3
+Format: MP3, 320 kbps, 44.1 kHz, stereo (original file, not re-encoded)

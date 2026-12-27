@@ -1,8 +1,8 @@
 import type { AudioManager, AudioSettings, UiSound } from './AudioManager'
 
-type VolumeKey = 'master' | 'engine' | 'effects' | 'environment'
+type VolumeKey = 'master' | 'music' | 'engine' | 'effects' | 'environment'
 
-const VOLUME_KEYS: VolumeKey[] = ['master', 'engine', 'effects', 'environment']
+const VOLUME_KEYS: VolumeKey[] = ['master', 'music', 'engine', 'effects', 'environment']
 
 interface PanelCallbacks {
   onResume: () => void
@@ -28,6 +28,7 @@ export class AudioPanel {
   private readonly exitButton: HTMLButtonElement
   private readonly finishButton: HTMLButtonElement | null = null
   private readonly panel: HTMLDivElement
+  private readonly musicMuteButton: HTMLButtonElement
   private readonly muteButton: HTMLButtonElement
   private readonly defaultsButton: HTMLButtonElement
   private readonly doneButton: HTMLButtonElement
@@ -59,6 +60,11 @@ export class AudioPanel {
           <output id="audio-master-value" for="audio-master">80%</output>
         </div>
         <div class="audio-row">
+          <label for="audio-music">MUSIC</label>
+          <input id="audio-music" data-setting="music" type="range" min="0" max="100" step="1" value="55" />
+          <output id="audio-music-value" for="audio-music">55%</output>
+        </div>
+        <div class="audio-row">
           <label for="audio-engine">ENGINE</label>
           <input id="audio-engine" data-setting="engine" type="range" min="0" max="100" step="1" value="80" />
           <output id="audio-engine-value" for="audio-engine">80%</output>
@@ -74,6 +80,7 @@ export class AudioPanel {
           <output id="audio-environment-value" for="audio-environment">65%</output>
         </div>
         <div class="audio-actions">
+          <button type="button" class="menu-btn small" id="audio-music-mute" aria-pressed="false">MUTE MUSIC</button>
           <button type="button" class="menu-btn small" id="audio-mute" aria-pressed="false">MUTE</button>
           <button type="button" class="menu-btn small" id="audio-defaults">DEFAULTS</button>
           <button type="button" class="menu-btn small accent" id="audio-done">DONE</button>
@@ -91,17 +98,20 @@ export class AudioPanel {
     this.finishButton = callbacks.onFinish ? q<HTMLButtonElement>('#pause-finish') : null
     this.audioButton = q<HTMLButtonElement>('#pause-audio')
     this.panel = q<HTMLDivElement>('#audio-panel')
+    this.musicMuteButton = q<HTMLButtonElement>('#audio-music-mute')
     this.muteButton = q<HTMLButtonElement>('#audio-mute')
     this.defaultsButton = q<HTMLButtonElement>('#audio-defaults')
     this.doneButton = q<HTMLButtonElement>('#audio-done')
     this.sliders = {
       master: q<HTMLInputElement>('#audio-master'),
+      music: q<HTMLInputElement>('#audio-music'),
       engine: q<HTMLInputElement>('#audio-engine'),
       effects: q<HTMLInputElement>('#audio-effects'),
       environment: q<HTMLInputElement>('#audio-environment'),
     }
     this.outputs = {
       master: q<HTMLOutputElement>('#audio-master-value'),
+      music: q<HTMLOutputElement>('#audio-music-value'),
       engine: q<HTMLOutputElement>('#audio-engine-value'),
       effects: q<HTMLOutputElement>('#audio-effects-value'),
       environment: q<HTMLOutputElement>('#audio-environment-value'),
@@ -124,6 +134,7 @@ export class AudioPanel {
       this.exitButton,
       ...(this.finishButton ? [this.finishButton] : []),
       this.audioButton,
+      this.musicMuteButton,
       this.muteButton,
       this.defaultsButton,
       this.doneButton,
@@ -155,6 +166,11 @@ export class AudioPanel {
     this.audioButton.addEventListener('click', () => {
       this.setOpen(!this.open)
       this.cue(this.open ? 'confirm' : 'back')
+    })
+
+    this.musicMuteButton.addEventListener('click', () => {
+      const settings = this.audio.toggleMusicMuted()
+      this.cue(settings.musicMuted ? 'back' : 'confirm')
     })
 
     this.muteButton.addEventListener('click', () => {
@@ -228,6 +244,9 @@ export class AudioPanel {
       this.outputs[key].textContent = `${pct}%`
     }
     this.sliders.master.disabled = settings.muted
+    this.musicMuteButton.textContent = settings.musicMuted ? 'MUSIC OFF' : 'MUTE MUSIC'
+    this.musicMuteButton.setAttribute('aria-pressed', String(settings.musicMuted))
+    this.musicMuteButton.classList.toggle('active', settings.musicMuted)
     this.muteButton.textContent = settings.muted ? 'MUTED' : 'MUTE'
     this.muteButton.setAttribute('aria-pressed', String(settings.muted))
     this.muteButton.classList.toggle('active', settings.muted)

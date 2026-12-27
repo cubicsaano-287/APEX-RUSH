@@ -49,11 +49,12 @@ import type { GameLaunch } from '../career/types'
 
 export type MenuScreen = 'home' | 'play' | 'garage' | 'profile' | 'statistics' | 'leaderboards' | 'settings'
 type SettingsTab = 'graphics' | 'audio' | 'controls' | 'camera' | 'driving'
-type VolumeKey = 'master' | 'engine' | 'effects' | 'environment'
+type VolumeKey = 'master' | 'music' | 'engine' | 'effects' | 'environment'
 
-const VOLUME_KEYS: VolumeKey[] = ['master', 'engine', 'effects', 'environment']
+const VOLUME_KEYS: VolumeKey[] = ['master', 'music', 'engine', 'effects', 'environment']
 const VOLUME_LABELS: Record<VolumeKey, string> = {
   master: 'MASTER VOLUME',
+  music: 'MUSIC',
   engine: 'ENGINE',
   effects: 'EFFECTS',
   environment: 'ENVIRONMENT',
@@ -237,6 +238,8 @@ export class MainMenu {
     this.refreshAll()
     this.showScreen('home', { focus: false, sound: false })
     this.showroom.setActive(true)
+    // The menu soundtrack plays across every menu screen and the garage.
+    this.audio.enterMenu()
   }
 
   /** Stop menu input and rendering while the drive is on screen. */
@@ -747,6 +750,7 @@ export class MainMenu {
                 <div class="mm-pane" id="mm-pane-audio" role="tabpanel" aria-labelledby="mm-tab-audio" data-pane="audio" hidden>
                   <div class="mm-audio-sliders">${audioRows}</div>
                   <div class="mm-audio-actions">
+                    <button type="button" class="mm-btn" id="mm-audio-music-mute" aria-pressed="${au.musicMuted}">${au.musicMuted ? 'UNMUTE MUSIC' : 'MUTE MUSIC'}</button>
                     <button type="button" class="mm-btn" id="mm-audio-mute">${au.muted ? 'UNMUTE AUDIO' : 'MUTE AUDIO'}</button>
                     <button type="button" class="mm-btn" id="mm-audio-reset">RESET DEFAULTS</button>
                   </div>
@@ -1030,6 +1034,12 @@ export class MainMenu {
       const settings = this.audio.toggleMute()
       this.toast(settings.muted ? 'AUDIO MUTED' : 'AUDIO ON')
       if (!settings.muted) this.cue('confirm')
+      return
+    }
+    if (target.closest('#mm-audio-music-mute')) {
+      const settings = this.audio.toggleMusicMuted()
+      this.toast(settings.musicMuted ? 'MUSIC MUTED' : 'MUSIC ON')
+      if (!settings.musicMuted) this.cue('confirm')
       return
     }
     if (target.closest('#mm-audio-reset')) {
@@ -1702,6 +1712,9 @@ export class MainMenu {
     }
     const muteBtn = this.q<HTMLButtonElement>('#mm-audio-mute')
     muteBtn.textContent = settings.muted ? 'UNMUTE AUDIO' : 'MUTE AUDIO'
+    const musicMuteBtn = this.q<HTMLButtonElement>('#mm-audio-music-mute')
+    musicMuteBtn.textContent = settings.musicMuted ? 'UNMUTE MUSIC' : 'MUTE MUSIC'
+    musicMuteBtn.setAttribute('aria-pressed', String(settings.musicMuted))
     const sound = this.q<HTMLButtonElement>('#mm-sound')
     sound.textContent = settings.muted ? 'SOUND OFF' : 'SOUND ON'
     sound.setAttribute('aria-pressed', String(settings.muted))
@@ -1737,6 +1750,8 @@ export class MainMenu {
     if (this.busy) return
     this.busy = true
     this.cue('confirm')
+    // Fade the menu music out as soon as the race launch begins.
+    this.audio.enterRace()
     this.loadingBackHandler = null
     // Hold the background car queue from the moment of the click, so the
     // loading screen and the race's own files get the bandwidth first.
@@ -1808,6 +1823,7 @@ export class MainMenu {
         this.loading.setAttribute('aria-hidden', 'true')
         this.busy = false
         this.loadingBackHandler = null
+        this.audio.enterMenu()
         resumeBackgroundModelLoading()
         if (race && this.careerOpen) {
           this.career?.resume()

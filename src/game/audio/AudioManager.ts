@@ -16,21 +16,51 @@ export type UiSound = 'navigate' | 'click' | 'confirm' | 'back' | 'vehicleSelect
 
 export interface AudioSettings {
   master: number
+  /** Main menu music level. Independent of engine, effects and environment. */
+  music: number
   engine: number
   effects: number
   environment: number
   muted: boolean
+  /** Music-only mute, separate from the master mute. */
+  musicMuted: boolean
 }
 
 export const DEFAULT_AUDIO_SETTINGS: AudioSettings = {
   master: 0.8,
+  music: 0.55,
   engine: 0.8,
   effects: 0.8,
   environment: 0.65,
   muted: false,
+  musicMuted: false,
 }
 
 export const AUDIO_STORAGE_KEY = 'apex-rush.audio.v1'
+
+/** Menu music: one looping file, decoded by the browser through an audio element. */
+const MUSIC_FILE = 'audio/headphonk.mp3'
+const MUSIC_FADE_IN = 1.6
+const MUSIC_FADE_OUT = 0.85
+
+export interface MusicDebugState {
+  src: string
+  mode: 'menu' | 'off'
+  created: boolean
+  playing: boolean
+  starting: boolean
+  blocked: boolean
+  loop: boolean
+  currentTime: number
+  duration: number
+  fade: number
+  level: number
+  effective: number
+  starts: number
+  playAttempts: number
+  readyState: number
+  error: number | null
+}
 
 /** Per-frame snapshot from the game and vehicle. */
 export interface AudioTelemetry {
@@ -108,7 +138,8 @@ export interface AudioDebugState {
   unlocked: boolean
   paused: boolean
   settings: AudioSettings
-  effective: { master: number; engine: number; effects: number; environment: number }
+  effective: { master: number; music: number; engine: number; effects: number; environment: number }
+  music: MusicDebugState
   voices: Record<VoiceCategory, number>
   voiceLimits: Record<VoiceCategory, number>
   voiceMaxObserved: number
@@ -173,6 +204,7 @@ export class AudioManager {
   private initialized = false
   private disposed = false
   private gestureHandler: (() => void) | null = null
+  private musicGestureHandler: (() => void) | null = null
 
   // Audio graph (only valid when ctx is not null).
   private mixBus!: GainNode
@@ -182,8 +214,23 @@ export class AudioManager {
   private engineBus!: GainNode
   private effectsBus!: GainNode
   private environmentBus!: GainNode
+  private musicLevel!: GainNode
+  private musicFade!: GainNode
   private engineGate!: GainNode
   private driveGate!: GainNode
+
+  // Main menu music: a single audio element feeds the music bus. It is created
+  // once, so repeated menu changes never create overlapping copies.
+  private musicEl: HTMLAudioElement | null = null
+  private musicSource: MediaElementAudioSourceNode | null = null
+  private musicSrc = ''
+  private musicWanted = false
+  private musicStarting = false
+  private musicPlaying = false
+  private musicBlocked = false
+  private musicStarts = 0
+  private musicPlayAttempts = 0
+  private musicStopTimer: number | null = null
 
   private engineAudio!: EngineAudio
   private engineProfileId: EngineProfileId = 'flat4'
@@ -288,6 +335,14 @@ export class AudioManager {
     this.effectsBus.connect(this.mixBus)
     this.environmentBus.connect(this.mixBus)
 
+    // Music has its own level and fade stage and joins after the compressor.
+    // It never drives the compressor, so it cannot duck engine or effect sounds.
+    this.musicLevel = ctx.createGain()
+    this.musicFade = ctx.createGain()
+    this.musicLevel.gain.value = this.settings.musicMuted ? 0 : this.settings.music
+    this.musicFade.gain.value = 0
+    this.musicLevel.connect(this.musicFade).connect(this.masterGain)
+
     // Pause gates for continuous driving layers. UI and one-shots connect
     // directly to the effects bus so they still play in the pause menu.
     this.engineGate = ctx.createGain()
@@ -320,6 +375,17 @@ export class AudioManager {
     for (const ev of ['pointerdown', 'touchstart', 'keydown', 'mousedown']) {
       window.addEventListener(ev, this.gestureHandler, { capture: true, passive: true })
     }
+    // Browsers grant playback permission on gesture completion (mouse pointer
+    // up, touch end, key down). Retry blocked menu music there: one attempt per
+    // gesture, never a timer loop.
+    this.musicGestureHandler = () => {
+      if (this.musicWanted && this.musicEl && this.musicEl.paused && !this.musicStarting) {
+        this.tryStartMusic()
+      }
+    }
+    for (const ev of ['pointerup', 'touchend', 'keydown']) {
+      window.addEventListener(ev, this.musicGestureHandler, { capture: true, passive: true })
+    }
     document.addEventListener('visibilitychange', this.onVisibility)
   }
 
@@ -336,12 +402,179 @@ export class AudioManager {
   /** Called by the first user gesture (pointer, touch or key). */
   unlock(): void {
     const ctx = this.ctx
-    if (!ctx) return
-    if (!this.unlocked) {
-      this.unlocked = true
-      for (const cb of this.unlockedListeners) cb(true)
+    if (ctx) {
+      if (!this.unlocked) {
+        this.unlocked = true
+        for (const cb of this.unlockedListeners) cb(true)
+      }
+      if (ctx.state !== 'running') ctx.resume().catch(() => {})
     }
-    if (ctx.state !== 'running') ctx.resume().catch(() => {})
+  }
+
+  // ------------------------------------------------------------------- music
+  private musicUrl(): string {
+    if (typeof document === 'undefined') return MUSIC_FILE
+    try {
+      return new URL(MUSIC_FILE, document.baseURI).href
+    } catch {
+      return MUSIC_FILE
+    }
+  }
+
+  /** Create the one audio element and connect it to the music bus (once). */
+  private ensureMusic(): void {
+    if (this.musicEl || typeof Audio === 'undefined' || this.disposed) return
+    const ctx = this.ctx
+    const el = new Audio()
+    el.preload = 'auto'
+    el.loop = true
+    this.musicSrc = this.musicUrl()
+    el.src = this.musicSrc
+    if (ctx) {
+      try {
+        this.musicSource = ctx.createMediaElementSource(el)
+        this.musicSource.connect(this.musicLevel)
+      } catch {
+        this.musicSource = null
+      }
+    }
+    el.addEventListener('error', () => {
+      this.musicBlocked = true
+    })
+    this.musicEl = el
+  }
+
+  /**
+   * Start (or keep) the main menu soundtrack. Safe to call on every menu
+   * screen change: a playing track is never restarted or reloaded.
+   */
+  enterMenu(): void {
+    if (this.disposed) return
+    this.ensureMusic()
+    if (this.musicStopTimer !== null) {
+      window.clearTimeout(this.musicStopTimer)
+      this.musicStopTimer = null
+    }
+    this.musicWanted = true
+    const el = this.musicEl
+    if (!el) return
+    if (!el.paused) {
+      // Already playing: keep the position and let the fade finish.
+      this.fadeMusicIn()
+      return
+    }
+    // Start the fade-in from silence when playback begins.
+    this.setMusicFade(0)
+    this.tryStartMusic()
+  }
+
+  /** Fade the soundtrack out and stop it when an actual race begins. */
+  enterRace(): void {
+    this.musicWanted = false
+    if (this.musicStopTimer !== null) {
+      window.clearTimeout(this.musicStopTimer)
+      this.musicStopTimer = null
+    }
+    const el = this.musicEl
+    if (!el) return
+    const ctx = this.ctx
+    if (el.paused && !this.musicStarting) {
+      this.setMusicFade(0)
+      return
+    }
+    if (ctx && this.musicFade) {
+      const now = ctx.currentTime
+      const param = this.musicFade.gain
+      param.cancelScheduledValues(now)
+      param.setValueAtTime(param.value, now)
+      param.linearRampToValueAtTime(0, now + MUSIC_FADE_OUT)
+    }
+    this.musicStopTimer = window.setTimeout(() => {
+      this.musicStopTimer = null
+      if (this.musicWanted) return
+      this.musicStarting = false
+      if (this.musicEl) {
+        try {
+          this.musicEl.pause()
+        } catch {
+          // Already stopped.
+        }
+      }
+      this.musicPlaying = false
+    }, Math.round((MUSIC_FADE_OUT + 0.05) * 1000))
+  }
+
+  /** Request playback once. A blocked autoplay waits for the next user gesture. */
+  private tryStartMusic(): void {
+    const el = this.musicEl
+    if (!el || !this.musicWanted || this.musicStarting || this.disposed) return
+    if (!el.paused) {
+      this.musicPlaying = true
+      return
+    }
+    const ctx = this.ctx
+    if (ctx && ctx.state !== 'running') void ctx.resume().catch(() => {})
+    this.musicStarting = true
+    this.musicPlayAttempts++
+    let result: Promise<void> | undefined
+    try {
+      result = el.play()
+    } catch {
+      result = undefined
+    }
+    if (!result || typeof result.then !== 'function') {
+      // Old browsers without a play() promise.
+      this.musicStarting = false
+      this.musicPlaying = !el.paused
+      if (this.musicPlaying) {
+        this.musicStarts++
+        this.fadeMusicIn()
+      }
+      return
+    }
+    result
+      .then(() => {
+        this.musicStarting = false
+        if (!this.musicWanted || this.disposed) {
+          this.musicPlaying = false
+          try {
+            el.pause()
+          } catch {
+            // Already stopped.
+          }
+          return
+        }
+        this.musicPlaying = !el.paused
+        this.musicBlocked = false
+        this.musicStarts++
+        this.fadeMusicIn()
+      })
+      .catch(() => {
+        // Autoplay blocked. Do not retry in a loop; the next completed user
+        // gesture (pointer up, touch end or key down) tries once more.
+        this.musicStarting = false
+        this.musicPlaying = false
+        this.musicBlocked = true
+      })
+  }
+
+  private fadeMusicIn(): void {
+    const ctx = this.ctx
+    if (!ctx || !this.musicFade) return
+    const now = ctx.currentTime
+    const param = this.musicFade.gain
+    param.cancelScheduledValues(now)
+    param.setValueAtTime(param.value, now)
+    param.linearRampToValueAtTime(1, now + MUSIC_FADE_IN)
+  }
+
+  private setMusicFade(value: number): void {
+    const ctx = this.ctx
+    if (!ctx || !this.musicFade) return
+    const now = ctx.currentTime
+    const param = this.musicFade.gain
+    param.cancelScheduledValues(now)
+    param.setValueAtTime(value, now)
   }
 
   get isUnlocked(): boolean {
@@ -367,10 +600,12 @@ export class AudioManager {
       const num = (v: unknown, def: number): number => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, 0, 1) : def)
       return {
         master: num(data.master, fallback.master),
+        music: num(data.music, fallback.music),
         engine: num(data.engine, fallback.engine),
         effects: num(data.effects, fallback.effects),
         environment: num(data.environment, fallback.environment),
         muted: data.muted === true,
+        musicMuted: data.musicMuted === true,
       }
     } catch {
       return fallback
@@ -407,6 +642,7 @@ export class AudioManager {
       if (immediate) param.value = value
       else param.setTargetAtTime(value, now, tau)
     }
+    set(this.musicLevel.gain, this.settings.musicMuted ? 0 : this.settings.music, 0.04)
     set(this.engineBus.gain, this.settings.engine * 0.92, 0.035)
     set(this.effectsBus.gain, this.settings.effects * 0.95, 0.035)
     set(this.environmentBus.gain, this.settings.environment * 0.9, 0.035)
@@ -427,13 +663,14 @@ export class AudioManager {
   /** Update one or more volume/mute settings. Values are clamped to 0..1. */
   setSettings(patch: Partial<AudioSettings>): AudioSettings {
     const next = { ...this.settings }
-    for (const key of ['master', 'engine', 'effects', 'environment'] as const) {
+    for (const key of ['master', 'music', 'engine', 'effects', 'environment'] as const) {
       const value = patch[key]
       if (value !== undefined) {
         if (typeof value === 'number' && Number.isFinite(value)) next[key] = clamp(value, 0, 1)
       }
     }
     if (patch.muted !== undefined) next.muted = !!patch.muted
+    if (patch.musicMuted !== undefined) next.musicMuted = !!patch.musicMuted
     this.settings = next
     this.saveSettings()
     this.applyBusGains()
@@ -447,6 +684,10 @@ export class AudioManager {
 
   toggleMute(): AudioSettings {
     return this.setSettings({ muted: !this.settings.muted })
+  }
+
+  toggleMusicMuted(): AudioSettings {
+    return this.setSettings({ musicMuted: !this.settings.musicMuted })
   }
 
   resetSettings(): AudioSettings {
@@ -818,9 +1059,31 @@ export class AudioManager {
       settings: this.getSettings(),
       effective: {
         master: this.masterGain ? +this.masterGain.gain.value.toFixed(4) : 0,
+        music: this.musicLevel ? +(this.musicLevel.gain.value * this.musicFade.gain.value).toFixed(4) : 0,
         engine: this.engineBus ? +this.engineBus.gain.value.toFixed(4) : 0,
         effects: this.effectsBus ? +this.effectsBus.gain.value.toFixed(4) : 0,
         environment: this.environmentBus ? +this.environmentBus.gain.value.toFixed(4) : 0,
+      },
+      music: {
+        src: this.musicSrc,
+        mode: this.musicWanted ? 'menu' : 'off',
+        created: this.musicEl !== null,
+        playing: this.musicEl ? !this.musicEl.paused : false,
+        starting: this.musicStarting,
+        blocked: this.musicBlocked,
+        loop: this.musicEl?.loop ?? false,
+        currentTime: +(this.musicEl?.currentTime ?? 0).toFixed(2),
+        duration: +(this.musicEl && Number.isFinite(this.musicEl.duration) ? this.musicEl.duration : 0).toFixed(2),
+        fade: this.musicFade ? +this.musicFade.gain.value.toFixed(3) : 0,
+        level: this.musicLevel ? +this.musicLevel.gain.value.toFixed(3) : 0,
+        effective:
+          this.musicLevel && this.musicFade
+            ? +(this.musicLevel.gain.value * this.musicFade.gain.value).toFixed(3)
+            : 0,
+        starts: this.musicStarts,
+        playAttempts: this.musicPlayAttempts,
+        readyState: this.musicEl?.readyState ?? 0,
+        error: this.musicEl?.error?.code ?? null,
       },
       voices: { ...this.voices },
       voiceLimits: { ...VOICE_LIMITS },
@@ -872,9 +1135,32 @@ export class AudioManager {
 
   dispose(): void {
     this.disposed = true
+    if (this.musicStopTimer !== null) {
+      window.clearTimeout(this.musicStopTimer)
+      this.musicStopTimer = null
+    }
+    if (this.musicEl) {
+      try {
+        this.musicEl.pause()
+      } catch {
+        // Already stopped.
+      }
+    }
+    if (this.musicSource) {
+      try {
+        this.musicSource.disconnect()
+      } catch {
+        // Already disconnected.
+      }
+    }
     if (this.gestureHandler && typeof window !== 'undefined') {
       for (const ev of ['pointerdown', 'touchstart', 'keydown', 'mousedown']) {
         window.removeEventListener(ev, this.gestureHandler, { capture: true })
+      }
+    }
+    if (this.musicGestureHandler && typeof window !== 'undefined') {
+      for (const ev of ['pointerup', 'touchend', 'keydown']) {
+        window.removeEventListener(ev, this.musicGestureHandler, { capture: true })
       }
     }
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.onVisibility)
