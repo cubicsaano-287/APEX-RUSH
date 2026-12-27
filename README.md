@@ -74,9 +74,7 @@ The screenshots below show the development build captured for this README. They 
 
 ![Tropical Circuit](docs/screenshots/tropical-circuit.png)
 
-![Atmosphere and lighting](docs/screenshots/weather-lighting.png)
-
-## External testing
+## Project features
 
 APEX RUSH is ready for external testers. The [External Tester Guide](docs/EXTERNAL-TESTING-GUIDE.md) gives a manageable set of activities (about 30 to 45 minutes) and does not ask you to finish the game. The [Feedback Form](docs/EXTERNAL-TESTING-FEEDBACK.md) covers device, mode, vehicle, track, bugs, performance, controls and suggestions.
 
