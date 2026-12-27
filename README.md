@@ -44,8 +44,6 @@ APEX RUSH is an independently developed 3D browser racing game built around acce
 
 ![Tropical Circuit](docs/screenshots/tropical-circuit.png)
 
-![Atmosphere and lighting](docs/screenshots/weather-lighting.png)
-
 ## Project features
 
 The current development build includes or demonstrates:
