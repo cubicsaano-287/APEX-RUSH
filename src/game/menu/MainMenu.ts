@@ -793,6 +793,10 @@ export class MainMenu {
                     <div class="mm-setting-copy"><div class="mm-setting-name">AI difficulty</div><div class="mm-setting-desc">Opponent strength in Endless Drive. Beginner brakes early and holds back. Expert uses late braking, strong cornering and hard but fair racing. Career Mode sets its own rival strength per championship.</div></div>
                     ${seg('driving.aiDifficulty', 'AI difficulty', s.driving.aiDifficulty, [['beginner', 'BEGINNER'], ['normal', 'NORMAL'], ['hard', 'HARD'], ['expert', 'EXPERT']])}
                   </div>
+                  <div class="mm-setting-row">
+                    <div class="mm-setting-copy"><div class="mm-setting-name">Damage model</div><div class="mm-setting-desc">Arcade keeps damage cosmetic only. Simulation adds minor mechanical damage after significant hits. Realistic adds full mechanical damage, and impacts add up over a race. Applies to your car and all opponents in every mode.</div></div>
+                    ${seg('driving.damageMode', 'Damage model', s.driving.damageMode, [['arcade', 'ARCADE'], ['simulation', 'SIMULATION'], ['realistic', 'REALISTIC']])}
+                  </div>
                   <p class="mm-pane-note">Driving settings apply the next time you start a drive.</p>
                 </div>
               </div>
@@ -1280,6 +1284,9 @@ export class MainMenu {
       case 'driving.aiDifficulty':
         if (raw === 'beginner' || raw === 'normal' || raw === 'hard' || raw === 'expert') s.driving.aiDifficulty = raw
         break
+      case 'driving.damageMode':
+        if (raw === 'arcade' || raw === 'simulation' || raw === 'realistic') s.driving.damageMode = raw
+        break
       default:
         return
     }
@@ -1340,6 +1347,8 @@ export class MainMenu {
         return s.driving.wetAssist
       case 'driving.aiDifficulty':
         return s.driving.aiDifficulty
+      case 'driving.damageMode':
+        return s.driving.damageMode
       default:
         return ''
     }

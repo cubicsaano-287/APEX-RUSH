@@ -4,6 +4,7 @@ import { World } from './World'
 import { TrackData, layoutForEnvironment } from './trackData'
 import { Track } from './Track'
 import { Vehicle } from './Vehicle'
+import { DamageSystem } from './damage/DamageSystem'
 import { ChaseCamera } from './ChaseCamera'
 import { Hud } from './Hud'
 import { Input } from './Input'
@@ -95,6 +96,8 @@ export class Game {
   readonly vehicle: Vehicle
   readonly raceLine: RaceLine
   readonly raceField: RaceField
+  /** Collision damage for the player and every AI car (see damageMode). */
+  readonly damage: DamageSystem
   readonly nitro: NitroSystem
   readonly chase: ChaseCamera
   readonly hud: Hud
@@ -161,6 +164,8 @@ export class Game {
   ) {
     const save = getSave()
     const settings = save.settings
+    // Damage model from Settings > Driving, applied to the player and all AI in every mode.
+    const damageMode = settings.driving.damageMode
     this.career = options.career ?? null
     this.timeTrial = options.timeTrial ?? null
     // Endless Drive AI strength: URL override (?ai=hard) for tools, else the saved setting.
@@ -216,6 +221,7 @@ export class Game {
       true,
       vehicleTuning,
       { vehicleId: selectedVehicle.id, lod: 'race' },
+      damageMode,
     )
     this.vehicle.spawn(this.data, 0)
     this.vehicle.steerScale = STEER_SCALE[tt ? DIFFICULTY_PRESETS[tt.difficulty].steering : settings.driving.steering]
@@ -233,16 +239,21 @@ export class Game {
       this.raceLine,
       this.vehicle,
       this.timeTrial
-        ? { profiles: [] }
+        ? { profiles: [], damageMode }
         : this.career
           ? {
               totalLaps: this.career.totalLaps,
               profiles: buildCareerAIProfiles(this.career.ai),
               vehicleIds: aiModels,
               difficulty: 'normal',
+              damageMode,
             }
-          : { vehicleIds: aiModels, difficulty: this.aiDifficultyId },
+          : { vehicleIds: aiModels, difficulty: this.aiDifficultyId, damageMode },
     )
+    // Every car (player and AI) takes localised damage from Rapier contacts.
+    this.damage = new DamageSystem(this.physics)
+    this.damage.register(this.vehicle)
+    for (const d of this.raceField.drivers) this.damage.register(d.vehicle)
 
     this.nitro = new NitroSystem(vehicleTuning.nitroCapacityMul, vehicleTuning.nitroRegenMul)
     this.nitroFx = new NitroEffects(this.vehicle, this.world.scene, true)
@@ -537,6 +548,7 @@ export class Game {
       nitroPower: this.nitro.power,
       gear: this.vehicle.gearbox.label,
       rpm: this.vehicle.gearbox.rpm,
+      damage: this.vehicle.damage.snapshot(),
     })
 
     // Time Trial HUD and ghost playback (personal best or rival ghost).
@@ -628,6 +640,7 @@ export class Game {
     // assist only trims the loss on the player's own car.
     const rawWetLoss = this.climateFrame.wetness * this.environment.weather.rain.wetGrip
     const wetGripLoss = rawWetLoss * this.wetAssistMul
+    this.damage.beginStep(dt)
     this.vehicle.step(dt, this.input, !racing, this.nitro.power, wetGripLoss)
     this.raceField.step(dt, racing, rawWetLoss)
     this.physics.step(this.contacts)
@@ -655,7 +668,11 @@ export class Game {
     }
   }
 
-  /** Drain Rapier contact forces for the player chassis and send them to audio. */
+  /**
+   * Drain Rapier contact force events. Player contacts go to audio and career
+   * incident counting; every car contact (player, AI or AI vs AI) goes to the
+   * damage system while the race is running.
+   */
   private handleContactEvents(): void {
     const playerCollider = this.vehicle.collider.handle
     const playerBody = this.vehicle.body.handle
@@ -664,22 +681,33 @@ export class Game {
     this.contacts.drainContactForceEvents((event) => {
       const c1 = event.collider1()
       const c2 = event.collider2()
-      let other: number
-      if (c1 === playerCollider) other = c2
-      else if (c2 === playerCollider) other = c1
-      else return
+      if (c1 === c2) return
+      const v1 = this.damage.vehicleFor(c1)
+      const v2 = this.damage.vehicleFor(c2)
+      if (!v1 && !v2) return
       const force = event.totalForceMagnitude()
       if (!(force > 0)) return
-      const collider = this.physics.getCollider(other)
-      if (!collider) return
-      const parent = collider.parent()
-      if (!parent || parent.handle === playerBody) return
-      if (this.raceField.isCarBody(parent.handle)) {
-        if (force > maxCar) maxCar = force
-      } else if (this.track.isBarrierCollider(other)) {
-        if (force > maxBarrier) maxBarrier = force
+
+      // Player-only bookkeeping (audio, lap cleanliness, career objectives).
+      if (c1 === playerCollider || c2 === playerCollider) {
+        const other = c1 === playerCollider ? c2 : c1
+        const otherVehicle = c1 === playerCollider ? v2 : v1
+        const collider = this.physics.getCollider(other)
+        const parent = collider?.parent()
+        if (parent && parent.handle !== playerBody) {
+          if (otherVehicle || this.raceField.isCarBody(parent.handle)) {
+            if (force > maxCar) maxCar = force
+          } else if (this.track.isBarrierCollider(other)) {
+            if (force > maxBarrier) maxBarrier = force
+          }
+        }
       }
+
+      if (this.state !== 'racing') return
+      if (v1) this.damage.process(c1, c2, !!v2, force)
+      if (v2) this.damage.process(c2, c1, !!v1, force)
     })
+    this.damage.endStep()
     if (maxBarrier > 0) {
       this.lapBarrierHit = true
       this.audio.onBarrierContact(maxBarrier)

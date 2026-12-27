@@ -10,6 +10,7 @@ import { Vehicle } from './Vehicle'
 import type { TrackData } from './trackData'
 import { AI_MODEL_CYCLES } from './vehicle/models'
 import { getVehicleDefinition } from './vehicles/definitions'
+import { DEFAULT_DAMAGE_MODE, type DamageMode } from './damage/DamageState'
 
 export interface MapMarker {
   x: number
@@ -51,6 +52,8 @@ export interface RaceFieldOptions {
   vehicleIds?: readonly string[]
   /** AI difficulty id for Endless Drive (Career profiles carry their own balance). */
   difficulty?: string
+  /** Vehicle damage setting shared with the player (arcade / simulation / realistic). */
+  damageMode?: DamageMode
 }
 
 interface ProgressState {
@@ -126,7 +129,17 @@ export class RaceField {
       // Opponents drive their car's real class physics (same base tuning the
       // player gets for that model), so D, C, B, A and S cars behave differently.
       const tuning = getVehicleDefinition(vehicleId)?.physics
-      const vehicle = new Vehicle(physics, scene, anisotropy, false, false, tuning, { vehicleId, lod: 'ai' })
+      // Contact force events are on for AI too, so opponent collisions cause damage.
+      const vehicle = new Vehicle(
+        physics,
+        scene,
+        anisotropy,
+        true,
+        false,
+        tuning,
+        { vehicleId, lod: 'ai' },
+        options.damageMode ?? DEFAULT_DAMAGE_MODE,
+      )
       vehicle.model.applyIdentity(profile.color, profile.roundel)
       vehicle.spawn(data, index)
       // Move from the centerline to the painted grid slot.

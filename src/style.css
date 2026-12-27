@@ -307,6 +307,143 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* Vehicle condition: compact overall bar, expanding to system rows when damaged. */
+#hud-damage {
+  min-width: 210px;
+  padding: 9px 16px 10px;
+  box-sizing: border-box;
+  border-radius: 16px;
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.dmg-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dmg-pct {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-soft);
+  font-variant-numeric: tabular-nums;
+  transition: color 0.2s ease;
+}
+
+.dmg-bar {
+  height: 5px;
+  margin-top: 6px;
+  border-radius: 999px;
+  background: rgba(244, 239, 228, 0.12);
+  overflow: hidden;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.dmg-fill {
+  height: 100%;
+  width: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ffb257, #8fe6f7);
+  transition:
+    width 0.2s ease,
+    background 0.2s ease;
+}
+
+#hud-damage[data-state='warn'] .dmg-pct {
+  color: #ffb257;
+}
+
+#hud-damage[data-state='warn'] .dmg-fill {
+  background: #ffb257;
+}
+
+#hud-damage[data-state='critical'] {
+  border-color: rgba(255, 90, 54, 0.45);
+}
+
+#hud-damage[data-state='critical'] .dmg-pct {
+  color: #ff6a48;
+}
+
+#hud-damage[data-state='critical'] .dmg-fill {
+  background: #ff5a36;
+}
+
+.dmg-detail {
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.dmg-detail[hidden] {
+  display: none;
+}
+
+.dmg-row {
+  display: grid;
+  grid-template-columns: 72px 1fr 32px;
+  align-items: center;
+  gap: 7px;
+}
+
+.dmg-name {
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.13em;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.dmg-track {
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(244, 239, 228, 0.1);
+  overflow: hidden;
+}
+
+.dmg-track i {
+  display: block;
+  height: 100%;
+  width: 100%;
+  border-radius: 999px;
+  background: #9fe4b4;
+  transition:
+    width 0.2s ease,
+    background 0.2s ease;
+}
+
+.dmg-val {
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 600;
+  color: var(--muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.dmg-row.low .dmg-track i {
+  background: #ffb257;
+}
+
+.dmg-row.low .dmg-val {
+  color: #ffb257;
+}
+
+.dmg-row.critical .dmg-track i {
+  background: #ff5a36;
+}
+
+.dmg-row.critical .dmg-val {
+  color: #ff6a48;
+}
+
 #hud-map {
   top: 18px;
   right: 18px;
@@ -1256,6 +1393,22 @@ body {
     min-width: 152px;
     padding: 7px 12px 8px;
     border-radius: 12px;
+  }
+  #hud-damage {
+    min-width: 152px;
+    padding: 7px 12px 8px;
+    border-radius: 12px;
+  }
+  .dmg-pct {
+    font-size: 11px;
+  }
+  .dmg-row {
+    grid-template-columns: 64px 1fr 28px;
+    gap: 5px;
+  }
+  .dmg-name,
+  .dmg-val {
+    font-size: 8px;
   }
   #pos-num {
     font-size: 19px;

@@ -11,6 +11,7 @@ import {
 import { UPGRADE_CATEGORY_IDS, clampUpgradeLevel } from '../vehicles/upgrades'
 import type { UpgradeCategoryId, WheelStyleId } from '../vehicles/types'
 import { DEFAULT_AI_DIFFICULTY, isAIDifficultyId, type AIDifficultyId } from '../aiConfig'
+import { DAMAGE_MODES, DEFAULT_DAMAGE_MODE, type DamageMode } from '../damage/DamageState'
 import { createDefaultCareerData, sanitizeCareerData, type CareerSaveData } from '../career/saveData'
 import {
   createDefaultTimeTrialData,
@@ -90,6 +91,8 @@ export interface SaveData {
       wetAssist: WetAssistChoice
       /** AI opponent strength for Endless Drive races. */
       aiDifficulty: AIDifficultyId
+      /** Vehicle damage model: arcade (cosmetic), simulation or realistic. */
+      damageMode: DamageMode
     }
   }
   bestLaps: Partial<Record<EnvironmentId, number>>
@@ -139,7 +142,12 @@ function defaultSave(): SaveData {
       graphics: { fx: coarse ? 'low' : 'high', startTime: 'auto', startWeather: 'clear' },
       controls: { preset: 'both' },
       camera: { mode: 'chase', fov: 0 },
-      driving: { steering: 'standard', wetAssist: 'standard', aiDifficulty: DEFAULT_AI_DIFFICULTY },
+      driving: {
+        steering: 'standard',
+        wetAssist: 'standard',
+        aiDifficulty: DEFAULT_AI_DIFFICULTY,
+        damageMode: DEFAULT_DAMAGE_MODE,
+      },
     },
     bestLaps: {},
     history: [],
@@ -234,6 +242,7 @@ export function sanitizeSave(raw: unknown): SaveData {
         steering: oneOf(dr.steering, ['touring', 'standard', 'sharp'] as const, 'standard'),
         wetAssist: oneOf(dr.wetAssist, ['standard', 'assisted'] as const, 'standard'),
         aiDifficulty: isAIDifficultyId(dr.aiDifficulty) ? dr.aiDifficulty : DEFAULT_AI_DIFFICULTY,
+        damageMode: oneOf(dr.damageMode, DAMAGE_MODES, DEFAULT_DAMAGE_MODE),
       },
     },
     bestLaps,

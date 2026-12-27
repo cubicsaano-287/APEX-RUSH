@@ -93,11 +93,20 @@ export class Gearbox {
     this.shiftTimer = 0
   }
 
-  update(dt: number, signedMph: number, throttle: number, nitro = 0, topSpeedMul = 1): void {
+  update(
+    dt: number,
+    signedMph: number,
+    throttle: number,
+    nitro = 0,
+    topSpeedMul = 1,
+    shiftDelayMul = 1,
+  ): void {
     const step = clamp(dt, 0, 0.05)
     if (step <= 0) return
     const thr = clamp(throttle, 0, 1)
     const boost = clamp(nitro, 0, 1)
+    // Transmission damage stretches the time between shifts (1 = healthy).
+    const shiftCooldown = SHIFT_COOLDOWN * clamp(shiftDelayMul, 1, 3)
     this.shiftTimer = Math.max(0, this.shiftTimer - step)
 
     // Reverse: simple rev-linked rpm with no forward gear logic.
@@ -133,14 +142,14 @@ export class Gearbox {
       if (this.shiftTimer <= 0 && speed > 4) {
         if (linked >= UPSHIFT_RPM && this.gear < GEAR_RATIOS.length) {
           this.gear++
-          this.shiftTimer = SHIFT_COOLDOWN
+          this.shiftTimer = shiftCooldown
           this.lastShift = 'up'
           this.lastShiftFromRpm = Math.min(this.rpm, RPM_MAX)
           linked = linkedRpm(speed, this.gear, topSpeedMul)
           this.lastShiftToRpm = linked
         } else if (linked <= DOWNSHIFT_RPM && this.gear > 1) {
           this.gear--
-          this.shiftTimer = SHIFT_COOLDOWN
+          this.shiftTimer = shiftCooldown
           this.lastShift = 'down'
           this.lastShiftFromRpm = Math.max(this.rpm, RPM_IDLE)
           linked = linkedRpm(speed, this.gear, topSpeedMul)

@@ -14,6 +14,8 @@ import {
 } from './vehicle/ImportedCar'
 import { DEFAULT_MODEL_ID, getVehicleModelSpec, type VehicleModelSpec } from './vehicle/models'
 import type { WheelStyleId } from './vehicles/types'
+import { CarDamageVisual, type CarDamageHit } from './damage/CarDamageVisual'
+import type { DamageZones } from './damage/DamageState'
 
 export interface CarModelOptions {
   /** Optional paint override for opponent cars and the showroom. */
@@ -63,9 +65,15 @@ export class CarModel {
   private readonly roundelMaterials: THREE.MeshStandardMaterial[] = []
   private readonly spots: THREE.SpotLight[] = []
   private headlightLevel = -1
+  // --- Damage visuals (created on the first hit) ---
+  private damageFx: CarDamageVisual | null = null
+  private paintHex: number
+  private readonly headlightDamage: [number, number] = [0, 0]
+  private rearBodyDamage = 0
 
   constructor(anisotropy: number, options: CarModelOptions = {}) {
     this.anisotropy = anisotropy
+    this.paintHex = options.paint ?? PALETTE.paint
     this.vehicleId = options.vehicleId ?? DEFAULT_MODEL_ID
     this.lod = options.lod ?? 'race'
     this.spec = getVehicleModelSpec(this.vehicleId)
@@ -211,8 +219,46 @@ export class CarModel {
     const l = Math.max(0, Math.min(1, level))
     if (Math.abs(l - this.headlightLevel) < 0.01) return
     this.headlightLevel = l
-    if (this.mats) this.mats.headGlow.emissiveIntensity = 0.3 + l * 7.5
-    for (const spot of this.spots) spot.intensity = l * 140
+    this.applyDamageLights()
+  }
+
+  /** Apply the headlight level scaled by per-side lamp damage (0 = intact). */
+  private applyDamageLights(): void {
+    const l = Math.max(0, this.headlightLevel)
+    const [left, right] = this.headlightDamage
+    if (this.mats) {
+      const avg = (left + right) * 0.5
+      this.mats.headGlow.emissiveIntensity = (0.3 + l * 7.5) * (1 - 0.7 * avg)
+    }
+    for (const spot of this.spots) {
+      const side = spot.position.x >= 0 ? left : right
+      spot.intensity = l * 140 * (1 - 0.88 * side)
+    }
+  }
+
+  /** Localised visual hit from the damage system (marks, dents, loose trim). */
+  applyDamageHit(hit: CarDamageHit, before: DamageZones, after: DamageZones): void {
+    if (!this.damageFx) {
+      this.damageFx = new CarDamageVisual({
+        tilt: this.tilt,
+        deform: this.lod === 'race',
+        spots: this.spec.spots,
+        lampCracks: this.spec.suspension !== true,
+        trim: this.spec.suspension !== true,
+        getPaintColor: () => this.paintHex,
+      })
+      this.damageFx.setHeadlightCracks(this.headlightDamage[0], this.headlightDamage[1])
+    }
+    this.damageFx.addHit(hit, before, after)
+  }
+
+  /** Sync lamp and tail-light output with the current visual damage. */
+  setDamageLights(rearBody: number, headlightLeft: number, headlightRight: number): void {
+    this.rearBodyDamage = Math.max(0, Math.min(1, rearBody))
+    this.headlightDamage[0] = Math.max(0, Math.min(1, headlightLeft))
+    this.headlightDamage[1] = Math.max(0, Math.min(1, headlightRight))
+    this.applyDamageLights()
+    this.damageFx?.setHeadlightCracks(this.headlightDamage[0], this.headlightDamage[1])
   }
 
   // --------------------------------------------------------------- wheels
@@ -238,6 +284,7 @@ export class CarModel {
   // -------------------------------------------------------------- identity
   /** Change the body paint without rebuilding the model. */
   setPaint(paintColor: number): void {
+    this.paintHex = paintColor
     if (this.imported) {
       applyImportedPaint(this.imported, paintColor)
       return
@@ -309,7 +356,8 @@ export class CarModel {
   }
 
   setBraking(active: boolean): void {
-    const target = active ? 2.5 : 0.7
+    // Rear-end damage dims the tail lamps like a broken lamp cluster.
+    const target = (active ? 2.5 : 0.7) * (1 - 0.7 * this.rearBodyDamage)
     for (const mat of this.tailMats) mat.emissiveIntensity += (target - mat.emissiveIntensity) * 0.35
   }
 }

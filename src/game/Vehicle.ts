@@ -9,6 +9,14 @@ import type { CarLod } from './vehicle/bodies/types'
 import { withTuningDefaults } from './vehicles/upgrades'
 import { Gearbox } from './gearbox'
 import { clamp, lerp, smooth } from './utils'
+import {
+  DamageState,
+  DEFAULT_DAMAGE_MODE,
+  type CollisionKind,
+  type DamageMode,
+  type DamageZone,
+  type DamageZones,
+} from './damage/DamageState'
 
 /** Untuned Kestrel setup: reproduces the original prototype handling. */
 const DEFAULT_TUNING: VehicleTuning = {
@@ -34,6 +42,10 @@ export class Vehicle {
   readonly velocity = new THREE.Vector3()
   /** Gear selector and continuous RPM, shared by the HUD and engine audio. */
   readonly gearbox = new Gearbox()
+  /** Collision damage state (visual + mechanical). Fresh for every new car. */
+  readonly damage: DamageState
+  /** World velocity at the start of the current physics step (impact delta). */
+  readonly preStepLinvel = new THREE.Vector3()
 
   trackIndex = 0
   steer = 0
@@ -61,6 +73,8 @@ export class Vehicle {
   private readonly rotations = [0, 0, 0, 0]
   private readonly upVec = new THREE.Vector3(0, 1, 0)
   private readonly fixedDt = 1 / 60
+  private readonly hitPoint = new THREE.Vector3()
+  private readonly hitDir = new THREE.Vector3()
   /** Multiplier on the maximum steer angle (driving setup). */
   steerScale = 1
   /** Resolved vehicle tuning: base package plus installed upgrades. */
@@ -74,8 +88,10 @@ export class Vehicle {
     spotlights = true,
     tuning?: VehicleTuning | EffectiveVehicleTuning,
     visual?: { vehicleId?: string; lod?: CarLod },
+    damageMode: DamageMode = DEFAULT_DAMAGE_MODE,
   ) {
     this.tuning = withTuningDefaults(tuning ?? DEFAULT_TUNING)
+    this.damage = new DamageState(damageMode)
     this.body = world.createRigidBody(
       RAPIER.RigidBodyDesc.dynamic()
         .setTranslation(0, CAR.spawnHeight, 0)
@@ -128,6 +144,96 @@ export class Vehicle {
   /** Drive the headlight beams and lens glow, 0..1. */
   setHeadlights(level: number): void {
     this.model.setHeadlights(level)
+  }
+
+  /**
+   * Apply one localised collision from the damage system. Vectors are copied
+   * because the damage system reuses its scratch objects.
+   */
+  applyCollisionDamage(hit: {
+    severity: number
+    force: number
+    speedKmh: number
+    kind: CollisionKind
+    zones: DamageZones
+    localPoint: THREE.Vector3
+    localDir: THREE.Vector3
+    localX: number
+    primaryZone: DamageZone
+  }): void {
+    const point = this.hitPoint.copy(hit.localPoint)
+    const dir = this.hitDir.copy(hit.localDir)
+    const zones: DamageZones = {
+      front: hit.zones.front,
+      rear: hit.zones.rear,
+      left: hit.zones.left,
+      right: hit.zones.right,
+    }
+    const before: DamageZones = {
+      front: this.damage.visual.front,
+      rear: this.damage.visual.rear,
+      left: this.damage.visual.left,
+      right: this.damage.visual.right,
+    }
+    const changed = this.damage.applyImpact({
+      severity: hit.severity,
+      force: hit.force,
+      speedKmh: hit.speedKmh,
+      kind: hit.kind,
+      zones,
+      localX: hit.localX,
+      primaryZone: hit.primaryZone,
+    })
+    if (!changed) return
+    this.applySuspensionDamage()
+    this.model.applyDamageHit(
+      {
+        zoneWeights: zones,
+        severity: hit.severity,
+        localPoint: point,
+        localDir: dir,
+        kind: hit.kind,
+        primaryZone: hit.primaryZone,
+      },
+      before,
+      this.damage.visual,
+    )
+    this.model.setDamageLights(
+      this.damage.visual.rear,
+      this.damage.visual.headlightLeft,
+      this.damage.visual.headlightRight,
+    )
+  }
+
+  /** Light cosmetic wear while sliding along a barrier (no mechanical effect). */
+  applyScrape(zones: DamageZones, amount: number): void {
+    this.damage.addScrape(zones, amount)
+  }
+
+  /** Push the suspension settings down with suspension damage (event driven). */
+  private applySuspensionDamage(): void {
+    const dmg = this.damage
+    const s = CAR.suspension
+    for (let i = 0; i < CAR.wheels.length; i++) {
+      const w = CAR.wheels[i]
+      const side = w.x < 0 ? dmg.suspLeft : dmg.suspRight
+      this.controller.setWheelSuspensionStiffness(
+        i,
+        s.stiffness * this.tuning.suspensionStiffnessMul * (1 - 0.34 * side),
+      )
+      this.controller.setWheelSuspensionCompression(
+        i,
+        s.compression * this.tuning.suspensionDampingMul * (1 - 0.2 * side),
+      )
+      this.controller.setWheelSuspensionRelaxation(
+        i,
+        s.relaxation * this.tuning.suspensionDampingMul * (1 - 0.2 * side),
+      )
+      this.controller.setWheelMaxSuspensionForce(
+        i,
+        s.maxForce * this.tuning.suspensionStiffnessMul * (1 - 0.3 * side),
+      )
+    }
   }
 
   /** Place the car at a circuit sample, with an optional lateral offset in metres (positive = left). */
@@ -186,6 +292,10 @@ export class Vehicle {
   step(dt: number, input: Input, frozen: boolean, nitro = 0, gripLoss = 0): void {
     const ctrl = this.controller
     const tuning = this.tuning
+    // Damage multipliers: every value is exactly neutral while the car is undamaged.
+    const fx = this.damage.effects
+    const lin0 = this.body.linvel()
+    this.preStepLinvel.set(lin0.x, 0, lin0.z)
     // Wet-surface grip loss (0..~0.25) lowers tyre bite and braking a little.
     // Tyre upgrades scale this loss so wet grip improves while dry grip also rises.
     // The yaw controller is untouched, so the car slides more but stays controllable.
@@ -205,15 +315,19 @@ export class Vehicle {
 
     // Steering with speed-sensitive limit and smoothing. steerScale comes from
     // the driving setting (touring / standard / sharp).
-    const limit = (CAR.maxSteer * tuning.steerMul * this.steerScale) / (1 + Math.abs(speed) * CAR.steerSpeedFactor)
-    const target = steerIn * limit
+    const limit =
+      (CAR.maxSteer * tuning.steerMul * this.steerScale * fx.steer) /
+      (1 + Math.abs(speed) * CAR.steerSpeedFactor)
+    // Steering damage adds a constant pull toward the damaged side (alignment).
+    const target = steerIn * limit + (frozen ? 0 : fx.pull)
     const rate = Math.abs(target) > Math.abs(this.steer) ? CAR.steerRate : CAR.steerReturnRate
     this.steer += (target - this.steer) * smooth(rate, dt)
     this.steerAmount = steerIn
 
-    // Engine, brakes and reverse (scaled by the vehicle package tuning).
-    const brakeForce = CAR.brakeForce * tuning.brakeForceMul
-    const topSpeedBase = CAR.maxSpeed * tuning.topSpeedMul
+    // Engine, brakes and reverse (scaled by the vehicle package tuning and damage).
+    const brakeForce = CAR.brakeForce * tuning.brakeForceMul * fx.brake
+    const topSpeedBase = CAR.maxSpeed * tuning.topSpeedMul * fx.topSpeed
+    const powerTrim = fx.enginePower * fx.driveTrim
     let engine = 0
     let brake = 0
     if (frozen) {
@@ -232,15 +346,16 @@ export class Vehicle {
         // below the limit (see computeVehicleStats in vehicles/stats.ts).
         const fade = Math.max(0, 1 - Math.pow(Math.max(0, speed) / topSpeed, 2) * tuning.powerFadeMul)
         const boostMul = 1 + NITRO.engineBoost * tuning.nitroMul * boost
-        engine = CAR.maxEngineForce * tuning.engineForceMul * tuning.driveMul * throttle * fade * boostMul
+        engine =
+          CAR.maxEngineForce * tuning.engineForceMul * tuning.driveMul * powerTrim * throttle * fade * boostMul
       }
     } else if (brakeIn > 0) {
       if (speed > 1) {
         brake = brakeForce * brakeIn
       } else if (speed > -CAR.maxReverseSpeed) {
-        engine = -CAR.reverseForce * tuning.engineForceMul * tuning.driveMul * brakeIn
+        engine = -CAR.reverseForce * tuning.engineForceMul * tuning.driveMul * powerTrim * brakeIn
       } else {
-        brake = 12
+        brake = 12 * fx.brake
       }
     }
 
@@ -274,14 +389,18 @@ export class Vehicle {
     const frontMul = frontLoad * frontSpeedGrip * cornerGrip * wetMul
     const rearGrip = rearLoad * cornerGrip * this.rearGripMul * (1 - powerOver) * wetMul
 
-    const gripMul = tuning.gripMul
+    // Aero damage removes downforce at speed; suspension damage lowers tyre grip.
+    const gripMul = tuning.gripMul * fx.grip * (1 - fx.aeroGripLoss * speedRatio)
     const frontFriction = CAR.frontFrictionSlip * gripMul * frontMul
     const rearFriction = CAR.rearFrictionSlip * gripMul * rearGrip
     for (let i = 0; i < CAR.wheels.length; i++) {
       const w = CAR.wheels[i]
       ctrl.setWheelEngineForce(i, w.front ? 0 : engine)
       ctrl.setWheelSteering(i, w.front ? this.steer : 0)
-      ctrl.setWheelBrake(i, handbrake ? (w.front ? brake : CAR.handbrakeBrake * tuning.brakeForceMul) : brake)
+      ctrl.setWheelBrake(
+        i,
+        handbrake ? (w.front ? brake : CAR.handbrakeBrake * tuning.brakeForceMul * fx.brake) : brake,
+      )
       ctrl.setWheelFrictionSlip(i, w.front ? frontFriction : rearFriction)
     }
 
@@ -347,11 +466,13 @@ export class Vehicle {
           lerp(CAR.yawRateLow, CAR.yawRateHigh, speedRatio) *
           (1 + this.driftHold * CAR.driftYawBoost) *
           speedBlend *
-          wetYaw
+          wetYaw *
+          fx.yaw
         const maxRate =
           lerp(CAR.maxYawRateLow, CAR.maxYawRateHigh, speedRatio) *
           (1 + this.driftHold * CAR.driftYawBoost) *
-          wetYaw
+          wetYaw *
+          fx.yaw
         const rateRef = clamp(baseRate + (slip - targetSlip) * CAR.slipGain, -maxRate, maxRate)
         let yawAccel = (rateRef - yawRate) * CAR.yawRateGain
         yawAccel -= Math.max(0, Math.abs(slip) - CAR.driftLimitSlip) * CAR.driftLimitGain * yawRate
@@ -395,6 +516,7 @@ export class Vehicle {
       this.gearThrottle,
       this.gearBoost,
       this.tuning.topSpeedMul,
+      this.damage.effects.shiftDelay,
     )
   }
 
@@ -414,7 +536,7 @@ export class Vehicle {
 
     // Visual weight transfer: roll in corners, dive under braking, squat on power.
     // Stiffer suspension reduces body roll and pitch.
-    const bodyStiffness = Math.sqrt(this.tuning.suspensionStiffnessMul)
+    const bodyStiffness = Math.sqrt(this.tuning.suspensionStiffnessMul * this.damage.effects.suspStiffness)
     const rollTarget = clamp((this.latAccel * 0.0052) / bodyStiffness, -0.1, 0.1)
     const pitchTarget = clamp((-this.longAccel * 0.0032) / bodyStiffness, -0.06, 0.06)
     const k = smooth(6.5, dt)

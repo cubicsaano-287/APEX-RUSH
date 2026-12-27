@@ -3,6 +3,7 @@ import type { TrackData } from './trackData'
 import type { EnvironmentConfig } from './environments/types'
 import { clamp, formatTime, RPM_IDLE, RPM_MAX, RPM_REDLINE } from './utils'
 import { gearForSpeed, rpmForGear } from './gearbox'
+import type { DamageSnapshot } from './damage/DamageState'
 
 export interface HudState {
   /** Signed forward speed in miles per hour. */
@@ -32,6 +33,8 @@ export interface HudState {
   gear?: string
   /** Continuous engine rpm from the shared gearbox. */
   rpm?: number
+  /** Vehicle damage snapshot (player car). */
+  damage?: DamageSnapshot
 }
 
 const CX = 130
@@ -78,6 +81,17 @@ export class Hud {
   private readonly nitroPctEl: HTMLElement
   private readonly nitroStateEl: HTMLElement
   private readonly nitroFxEl: HTMLElement
+  private readonly damagePanelEl: HTMLElement
+  private readonly damageOverallEl: HTMLElement
+  private readonly damageFillEl: HTMLElement
+  private readonly damageDetailEl: HTMLElement
+  private readonly damageRows: Array<{
+    key: 'engine' | 'suspension' | 'steering' | 'brakes' | 'transmission'
+    row: HTMLElement
+    bar: HTMLElement
+    val: HTMLElement
+  }> = []
+  private lastDamageKey = ''
   private readonly hintEl: HTMLElement
   private readonly pauseEl: HTMLElement
   private readonly camNameEl: HTMLElement
@@ -141,6 +155,17 @@ export class Hud {
                 <div class="nitro-fill" id="nitro-fill" style="width: 100%"></div>
               </div>
             </div>
+          </div>
+        </div>
+        <div id="hud-damage" class="panel inline" data-state="ok" aria-label="Vehicle condition">
+          <div class="dmg-head"><span class="label">CONDITION</span><span class="dmg-pct" id="dmg-overall">100%</span></div>
+          <div class="dmg-bar"><div class="dmg-fill" id="dmg-fill"></div></div>
+          <div class="dmg-detail" id="dmg-detail" hidden>
+            <div class="dmg-row" data-dmg-row="engine"><span class="dmg-name">ENGINE</span><span class="dmg-track"><i id="dmg-engine"></i></span><span class="dmg-val" id="dmg-engine-val">100%</span></div>
+            <div class="dmg-row" data-dmg-row="suspension"><span class="dmg-name">SUSPENSION</span><span class="dmg-track"><i id="dmg-suspension"></i></span><span class="dmg-val" id="dmg-suspension-val">100%</span></div>
+            <div class="dmg-row" data-dmg-row="steering"><span class="dmg-name">STEERING</span><span class="dmg-track"><i id="dmg-steering"></i></span><span class="dmg-val" id="dmg-steering-val">100%</span></div>
+            <div class="dmg-row" data-dmg-row="brakes"><span class="dmg-name">BRAKES</span><span class="dmg-track"><i id="dmg-brakes"></i></span><span class="dmg-val" id="dmg-brakes-val">100%</span></div>
+            <div class="dmg-row" data-dmg-row="transmission"><span class="dmg-name">TRANSMISSION</span><span class="dmg-track"><i id="dmg-transmission"></i></span><span class="dmg-val" id="dmg-transmission-val">100%</span></div>
           </div>
         </div>
       </div>
@@ -220,6 +245,18 @@ export class Hud {
     this.nitroPctEl = q<HTMLElement>('#nitro-pct')
     this.nitroStateEl = q<HTMLElement>('#nitro-state')
     this.nitroFxEl = q<HTMLElement>('#nitro-fx')
+    this.damagePanelEl = q<HTMLElement>('#hud-damage')
+    this.damageOverallEl = q<HTMLElement>('#dmg-overall')
+    this.damageFillEl = q<HTMLElement>('#dmg-fill')
+    this.damageDetailEl = q<HTMLElement>('#dmg-detail')
+    for (const key of ['engine', 'suspension', 'steering', 'brakes', 'transmission'] as const) {
+      this.damageRows.push({
+        key,
+        row: q<HTMLElement>(`[data-dmg-row="${key}"]`),
+        bar: q<HTMLElement>(`#dmg-${key}`),
+        val: q<HTMLElement>(`#dmg-${key}-val`),
+      })
+    }
     this.hintEl = q<HTMLElement>('#hud-hint')
     this.pauseEl = q<HTMLElement>('#hud-pause')
     this.camNameEl = q<HTMLElement>('#cam-name')
@@ -361,6 +398,28 @@ export class Hud {
     this.climateChipEl.classList.toggle('rain', wet)
   }
 
+  private updateDamage(d: DamageSnapshot): void {
+    const pct = (v: number): number => Math.round(clamp(v, 0, 1) * 100)
+    const vals = this.damageRows.map((r) => pct(d[r.key]))
+    const overall = pct(d.overall)
+    const detail = overall < 100 || vals.some((v) => v < 100)
+    const key = `${overall}|${vals.join(',')}|${detail ? 1 : 0}`
+    if (key === this.lastDamageKey) return
+    this.lastDamageKey = key
+    this.damageOverallEl.textContent = `${overall}%`
+    this.damageFillEl.style.width = `${overall}%`
+    this.damagePanelEl.dataset.state = overall <= 40 ? 'critical' : overall <= 72 ? 'warn' : 'ok'
+    this.damageDetailEl.hidden = !detail
+    for (let i = 0; i < this.damageRows.length; i++) {
+      const r = this.damageRows[i]
+      const v = vals[i]
+      r.bar.style.width = `${v}%`
+      r.val.textContent = `${v}%`
+      r.row.classList.toggle('low', v <= 60 && v > 30)
+      r.row.classList.toggle('critical', v <= 30)
+    }
+  }
+
   update(s: HudState): void {
     const absMph = Math.abs(s.speedMph)
     const shown = Math.round(absMph)
@@ -447,6 +506,9 @@ export class Hud {
       this.lastNitroFx = fx
       this.nitroFxEl.style.opacity = String(fx * 0.9)
     }
+
+    // Vehicle condition: compact overall bar, with system rows only once damaged.
+    if (s.damage) this.updateDamage(s.damage)
 
     // Minimap
     const ctx = this.mapCtx
