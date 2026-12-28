@@ -3,7 +3,7 @@ import { gearForSpeed, rpmForGear } from '../gearbox'
 import { AmbienceAudio } from './AmbienceAudio'
 import { DriveAudio } from './DriveAudio'
 import { EngineAudio } from './EngineAudio'
-import { isEngineProfileId, type EngineProfileId } from './engineProfiles'
+import { ENGINE_PROFILES, isEngineProfileId, type EngineProfileId } from './engineProfiles'
 import {
   createFxBuffers,
   createUiBuffers,
@@ -40,6 +40,46 @@ export const AUDIO_STORAGE_KEY = 'apex-rush.audio.v1'
 
 /** Menu music: one looping file, decoded by the browser through an audio element. */
 const MUSIC_FILE = 'audio/headphonk.mp3'
+// Garage engine preview timing (seconds): a quick run up to the top, a very
+// short peak, then a long, easing drop back to idle. The rev starts and ends
+// at idle.
+const PREVIEW_REV_UP = 0.24
+const PREVIEW_HOLD = 0.06
+const PREVIEW_REV_FALL = 1.05
+const PREVIEW_TAIL = 0.35
+const PREVIEW_TOTAL = PREVIEW_REV_UP + PREVIEW_HOLD + PREVIEW_REV_FALL + PREVIEW_TAIL
+const PREVIEW_FADE_IN = 0.03
+const PREVIEW_FADE_OUT = 0.3
+const PREVIEW_REV_START = 1000
+const PREVIEW_REST_RPM = 1100
+
+/** Rpm curve of the garage preview rev. */
+function previewRevRpm(t: number, peak: number): number {
+  if (t <= 0) return PREVIEW_REV_START
+  if (t < PREVIEW_REV_UP) {
+    const u = t / PREVIEW_REV_UP
+    return PREVIEW_REV_START + (peak - PREVIEW_REV_START) * (1 - Math.pow(1 - u, 2.2))
+  }
+  if (t < PREVIEW_REV_UP + PREVIEW_HOLD) return peak
+  const fall = PREVIEW_REV_UP + PREVIEW_HOLD
+  if (t < fall + PREVIEW_REV_FALL) {
+    // Eases out: the rev sheds speed at first, then settles slowly to idle.
+    const u = (t - fall) / PREVIEW_REV_FALL
+    return PREVIEW_REST_RPM + (peak - PREVIEW_REST_RPM) * Math.pow(1 - u, 1.9)
+  }
+  const settle = Math.min(1, (t - fall - PREVIEW_REV_FALL) / PREVIEW_TAIL)
+  return PREVIEW_REST_RPM + (RPM_IDLE - PREVIEW_REST_RPM) * settle
+}
+
+/** Throttle load curve of the garage preview rev; closed throttle on the fall. */
+function previewRevLoad(t: number): number {
+  if (t <= 0) return 0.15
+  if (t < PREVIEW_REV_UP) return 0.55 + 0.45 * (t / PREVIEW_REV_UP)
+  if (t < PREVIEW_REV_UP + PREVIEW_HOLD) return 0.9
+  const off = (t - PREVIEW_REV_UP - PREVIEW_HOLD) / 0.08
+  return 0.75 * Math.max(0, 1 - off)
+}
+
 const MUSIC_FADE_IN = 1.6
 const MUSIC_FADE_OUT = 0.85
 
@@ -131,6 +171,14 @@ export interface AudioLevels {
   binHz: number
 }
 
+export interface EnginePreviewDebugState {
+  count: number
+  active: boolean
+  profile: EngineProfileId | null
+  peakRpm: number
+  voice: ReturnType<EngineAudio['getDebug']> | null
+}
+
 export interface AudioDebugState {
   supported: boolean
   contextState: string
@@ -147,6 +195,7 @@ export interface AudioDebugState {
   oneShotSourcesCreated: number
   buffers: { ui: string[]; fx: string[]; noiseLoops: number }
   engine: ReturnType<EngineAudio['getDebug']> | null
+  enginePreview: EnginePreviewDebugState
   drive: ReturnType<DriveAudio['getDebug']> | null
   ambience: ReturnType<AmbienceAudio['getDebug']> | null
   levels: AudioLevels
@@ -234,6 +283,17 @@ export class AudioManager {
 
   private engineAudio!: EngineAudio
   private engineProfileId: EngineProfileId = 'flat4'
+  private whiteNoise: AudioBuffer | null = null
+  private pinkNoise: AudioBuffer | null = null
+  // Garage engine preview: one short rev on a car's own voice, separate from
+  // the live race engine so it never changes the race voice or its state.
+  private previewEngineAudio: EngineAudio | null = null
+  private previewGain: GainNode | null = null
+  private previewTimer: number | null = null
+  private previewProfile: EngineProfileId | null = null
+  private previewCount = 0
+  private previewActive = false
+  private previewPeakRpm = 0
   private driveAudio!: DriveAudio
   private ambienceAudio!: AmbienceAudio
   private uiBuffers: UiBuffers | null = null
@@ -360,6 +420,8 @@ export class AudioManager {
     const white = makeNoiseBuffer(ctx, 2.6, 1, 101, false)
     const pink = makeNoiseBuffer(ctx, 3.0, 1, 202, true)
     const crowd = makeNoiseBuffer(ctx, 3.6, 2, 303, true)
+    this.whiteNoise = white
+    this.pinkNoise = pink
 
     this.engineAudio = new EngineAudio(ctx, this.engineGate, white, pink, this.engineProfileId)
     this.driveAudio = new DriveAudio(ctx, this.driveGate, white)
@@ -658,6 +720,89 @@ export class AudioManager {
 
   get engineProfile(): EngineProfileId {
     return this.engineProfileId
+  }
+
+  /**
+   * Play one short rev of a car's own engine voice for the garage preview.
+   * Uses a temporary EngineAudio voice on the chosen profile, routed to the
+   * engine bus, so the volume and mute settings apply. Returns false when
+   * audio is not ready so the caller can fall back to a menu cue.
+   */
+  previewEngine(id: EngineProfileId): boolean {
+    const ctx = this.ctx
+    if (!ctx || !isEngineProfileId(id)) return false
+    if (!this.unlocked || this.disposed || !this.whiteNoise || !this.pinkNoise) return false
+    if (ctx.state === 'closed' || !this.engineBus) return false
+    this.stopEnginePreview(0.03)
+    const voice = ENGINE_PROFILES[id]
+    const gain = ctx.createGain()
+    const engine = new EngineAudio(ctx, gain, this.whiteNoise, this.pinkNoise, id)
+    gain.connect(this.engineBus)
+    // Rev envelope: quick pull to near the limiter, very short peak, then a
+    // long easing drop to idle. The envelope runs on accumulated frame time
+    // (clamped per step) so
+    // a busy frame during a car model swap cannot cut the rev short.
+    const peak = Math.min(RPM_MAX - 150, voice.limiterStart - 300)
+    const total = PREVIEW_TOTAL
+    const g = gain.gain
+    g.value = 0
+    let elapsed = 0
+    let last = performance.now()
+    this.previewEngineAudio = engine
+    this.previewGain = gain
+    this.previewProfile = id
+    this.previewPeakRpm = RPM_IDLE
+    this.previewActive = true
+    this.previewCount++
+    const tick = (): void => {
+      if (this.previewEngineAudio !== engine) return
+      const nowMs = performance.now()
+      const step = Math.min(0.05, Math.max(0, (nowMs - last) / 1000))
+      last = nowMs
+      elapsed = Math.min(total, elapsed + step)
+      const t = elapsed
+      const rpm = previewRevRpm(t, peak)
+      const load = previewRevLoad(t)
+      engine.update(step, rpm, load, 0)
+      const level = Math.max(0, Math.min(1, t / PREVIEW_FADE_IN, (total - t) / PREVIEW_FADE_OUT))
+      if (ctx.state !== 'closed') g.setTargetAtTime(level, ctx.currentTime, 0.012)
+      if (rpm > this.previewPeakRpm) this.previewPeakRpm = rpm
+      if (t >= total) this.stopEnginePreview(0.02)
+    }
+    this.previewTimer = window.setInterval(tick, 16)
+    tick()
+    return true
+  }
+
+  /** Stop the garage engine preview. The fade avoids a click on a cut. */
+  private stopEnginePreview(fadeSeconds: number): void {
+    if (this.previewTimer !== null) {
+      window.clearInterval(this.previewTimer)
+      this.previewTimer = null
+    }
+    const engine = this.previewEngineAudio
+    const gain = this.previewGain
+    this.previewEngineAudio = null
+    this.previewGain = null
+    this.previewActive = false
+    if (!engine || !gain) return
+    const ctx = this.ctx
+    const fade = Math.max(0.01, fadeSeconds)
+    if (ctx && ctx.state !== 'closed') {
+      const now = ctx.currentTime
+      const g = gain.gain
+      g.cancelScheduledValues(now)
+      g.setValueAtTime(g.value, now)
+      g.linearRampToValueAtTime(0, now + fade)
+    }
+    window.setTimeout(() => {
+      engine.dispose()
+      try {
+        gain.disconnect()
+      } catch {
+        // Already disconnected.
+      }
+    }, Math.round((fade + 0.04) * 1000))
   }
 
   /** Update one or more volume/mute settings. Values are clamped to 0..1. */
@@ -1107,6 +1252,13 @@ export class AudioManager {
         noiseLoops: 6,
       },
       engine: this.engineAudio ? this.engineAudio.getDebug() : null,
+      enginePreview: {
+        count: this.previewCount,
+        active: this.previewActive,
+        profile: this.previewProfile,
+        peakRpm: +this.previewPeakRpm.toFixed(0),
+        voice: this.previewEngineAudio ? this.previewEngineAudio.getDebug() : null,
+      },
       drive: this.driveAudio ? this.driveAudio.getDebug() : null,
       ambience: this.ambienceAudio ? this.ambienceAudio.getDebug() : null,
       levels,
@@ -1164,6 +1316,7 @@ export class AudioManager {
       }
     }
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.onVisibility)
+    this.stopEnginePreview(0.01)
     if (this.engineAudio) this.engineAudio.dispose()
     if (this.driveAudio) this.driveAudio.dispose()
     if (this.ambienceAudio) this.ambienceAudio.dispose()

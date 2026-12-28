@@ -1,4 +1,5 @@
 import type { AudioManager, AudioSettings, UiSound } from '../audio/AudioManager'
+import { engineProfileForVehicle } from '../audio/engineProfiles'
 import { ENVIRONMENT_LIST, getEnvironment, resolveInitialEnvironmentId } from '../environments'
 import { CarShowroom } from './CarShowroom'
 import {
@@ -957,9 +958,9 @@ export class MainMenu {
     const vehicleCard = target.closest<HTMLElement>('[data-vehicle-id]')
     if (vehicleCard) {
       const id = vehicleCard.dataset.vehicleId
-      if (id && getVehicleDefinition(id) && id !== this.garageViewId) {
-        this.previewGarageVehicle(id, true)
-        this.cue('vehicleSelect')
+      if (id && getVehicleDefinition(id)) {
+        if (id !== this.garageViewId) this.previewGarageVehicle(id, true)
+        this.previewEngineVoice(id)
       }
       return
     }
@@ -1395,6 +1396,11 @@ export class MainMenu {
     this.garageViewId = id
     this.showroom.applyLook(getVehicleLook(id), resetRotation)
     this.refreshGarage()
+  }
+
+  /** Short rev of the selected car's own engine voice for the garage preview. */
+  private previewEngineVoice(id: string): void {
+    if (!this.audio.previewEngine(engineProfileForVehicle(id))) this.cue('vehicleSelect')
   }
 
   private focusGarageControl(selector: string): void {
