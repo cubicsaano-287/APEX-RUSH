@@ -131,6 +131,20 @@ function seg(
   return `<div class="mm-seg" role="radiogroup" aria-label="${label}">${buttons}</div>`
 }
 
+function padRows(): Array<[string, string]> {
+  return [
+    ['THROTTLE', 'RT / D-PAD ↑'],
+    ['BRAKE / REVERSE', 'LT / D-PAD ↓'],
+    ['STEER', 'LEFT STICK'],
+    ['STEER (D-PAD)', 'D-PAD ← →'],
+    ['HANDBRAKE', 'A'],
+    ['NITRO', 'X'],
+    ['CAMERA', 'Y'],
+    ['LOOK BACK', 'HOLD RB'],
+    ['PAUSE', 'START'],
+  ]
+}
+
 function keyRows(preset: ControlPreset): Array<[string, string]> {
   if (preset === 'wasd') {
     return [
@@ -214,6 +228,11 @@ export class MainMenu {
   private endlessPickerOpen = false
   private dragPointer: number | null = null
   private lastDragX = 0
+  // Menu navigation with a gamepad: button edges and stick direction repeat.
+  private padPrevButtons: boolean[] = []
+  private padDirX = 0
+  private padDirY = 0
+  private padRepeatAt = 0
   private lastHoverAt = 0
   private lastAudioTick = 0
   private toastTimer = 0
@@ -250,6 +269,7 @@ export class MainMenu {
     this.showroom.setActive(true)
     // The menu soundtrack plays across every menu screen and the garage.
     this.audio.enterMenu()
+    window.requestAnimationFrame(this.padLoop)
   }
 
   /** Stop menu input and rendering while the drive is on screen. */
@@ -479,6 +499,10 @@ export class MainMenu {
           </div>
         </div>
         <div class="mm-top-right">
+          <div class="mm-pad-chip" id="mm-pad-chip" title="Controller connected" aria-label="Controller connected">
+            <svg class="pad-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 8h10a4.5 4.5 0 0 1 4.4 5.4l-.6 3.1a2.8 2.8 0 0 1-5 1.2L14.5 16h-5l-1.3 1.7a2.8 2.8 0 0 1-5-1.2l-.6-3.1A4.5 4.5 0 0 1 7 8Z"/><path d="M8 11v3M6.5 12.5h3"/><circle cx="15.5" cy="11.5" r="0.9" fill="currentColor" stroke="none"/><circle cx="17.5" cy="13.5" r="0.9" fill="currentColor" stroke="none"/></svg>
+            <span>CONTROLLER</span>
+          </div>
           <button type="button" class="mm-sound" id="mm-sound" aria-pressed="${au.muted}">${au.muted ? 'SOUND OFF' : 'SOUND ON'}</button>
           <button type="button" class="mm-chip" id="mm-chip" aria-label="Open driver profile">
             <span class="mm-chip-avatar" data-bind="monogram">${monogram(save.profile.name)}</span>
@@ -500,6 +524,9 @@ export class MainMenu {
               <span><kbd>↑</kbd><kbd>↓</kbd> NAVIGATE</span>
               <span><kbd>ENTER</kbd> SELECT</span>
               <span><kbd>ESC</kbd> BACK</span>
+              <span class="mm-pad-only"><kbd>D-PAD</kbd> MOVE</span>
+              <span class="mm-pad-only"><kbd>A</kbd> SELECT</span>
+              <span class="mm-pad-only"><kbd>B</kbd> BACK</span>
             </div>
           </div>
         </section>
@@ -810,7 +837,25 @@ export class MainMenu {
                     ${seg('controls.preset', 'Keyboard layout', s.controls.preset, [['both', 'BOTH'], ['wasd', 'WASD'], ['arrows', 'ARROWS']])}
                   </div>
                   <div class="mm-keymap" id="mm-keymap"></div>
-                  <p class="mm-pane-note">Touch controls appear automatically on touchscreens: steer, throttle, brake, handbrake and nitro. Keyboard layout applies the next time you start a drive.</p>
+                  <p class="mm-label mm-pad-section-label">CONTROLLER</p>
+                  <div class="mm-setting-row">
+                    <div class="mm-setting-copy"><div class="mm-setting-name">Controller input</div><div class="mm-setting-desc">Use a gamepad with the standard layout (Xbox or PlayStation). Off ignores the gamepad; the controller graphic still shows the connection.</div></div>
+                    ${seg('controls.padEnabled', 'Controller input', s.controls.padEnabled ? 'on' : 'off', [['on', 'ON'], ['off', 'OFF']])}
+                  </div>
+                  <div class="mm-setting-row">
+                    <div class="mm-setting-copy"><div class="mm-setting-name">Steering deadzone</div><div class="mm-setting-desc">How far the left stick must move before the car turns. Low reacts sooner. High ignores more small stick movement.</div></div>
+                    ${seg('controls.padSteerDeadzone', 'Steering deadzone', s.controls.padSteerDeadzone, [['low', 'LOW'], ['medium', 'MEDIUM'], ['high', 'HIGH']])}
+                  </div>
+                  <div class="mm-setting-row">
+                    <div class="mm-setting-copy"><div class="mm-setting-name">Steering smoothing</div><div class="mm-setting-desc">How quickly the car follows the stick. Low is direct and fast. High is softer and calmer. Smoothing only changes the steering feel, not the full steering range.</div></div>
+                    ${seg('controls.padSteerSmoothing', 'Steering smoothing', s.controls.padSteerSmoothing, [['low', 'LOW'], ['medium', 'MEDIUM'], ['high', 'HIGH']])}
+                  </div>
+                  <div class="mm-setting-row">
+                    <div class="mm-setting-copy"><div class="mm-setting-name">Trigger deadzone</div><div class="mm-setting-desc">How far the triggers must move before throttle or brake starts. Raise it if a resting trigger gives small input.</div></div>
+                    ${seg('controls.padTriggerDeadzone', 'Trigger deadzone', s.controls.padTriggerDeadzone, [['low', 'LOW'], ['medium', 'MEDIUM'], ['high', 'HIGH']])}
+                  </div>
+                  <div class="mm-keymap" id="mm-padmap"></div>
+                  <p class="mm-pane-note">Touch controls appear automatically on touchscreens: steer, throttle, brake, handbrake and nitro. Keyboard and controller settings apply the next time you start a drive. Press a button on the controller to wake it up.</p>
                 </div>
 
                 <div class="mm-pane" id="mm-pane-camera" role="tabpanel" aria-labelledby="mm-tab-camera" data-pane="camera" hidden>
@@ -858,7 +903,7 @@ export class MainMenu {
 
       <footer class="mm-footer">
         <span class="mm-footer-brand">APEX RUSH <i>·</i> V1.0.0-ALPHA</span>
-        <span class="mm-footer-hints"><kbd>↑</kbd><kbd>↓</kbd> NAVIGATE <kbd>ENTER</kbd> SELECT <kbd>ESC</kbd> BACK</span>
+        <span class="mm-footer-hints"><span class="mm-key-hints"><kbd>↑</kbd><kbd>↓</kbd> NAVIGATE <kbd>ENTER</kbd> SELECT <kbd>ESC</kbd> BACK</span><span class="mm-pad-hints"><kbd>D-PAD</kbd> MOVE <kbd>A</kbd> SELECT <kbd>B</kbd> BACK</span></span>
         <span class="mm-footer-tag">THE RACE IS YOURS.</span>
       </footer>
 
@@ -1371,6 +1416,120 @@ export class MainMenu {
     }
   }
 
+  // ------------------------------------------------------- controller input
+  private pickPad(): Gamepad | null {
+    if (typeof navigator.getGamepads !== 'function') return null
+    const pads = navigator.getGamepads()
+    if (!pads) return null
+    let pad: Gamepad | null = null
+    for (const p of pads) {
+      if (!p || !p.connected) continue
+      if (!pad || p.mapping === 'standard') pad = p
+      if (p.mapping === 'standard') break
+    }
+    return pad
+  }
+
+  private padLoop = (): void => {
+    this.pollPadNavigation()
+    window.requestAnimationFrame(this.padLoop)
+  }
+
+  /** Sync the controller graphic, then run menu navigation from the pad. */
+  private pollPadNavigation(): void {
+    const pad = this.pickPad()
+    const enabled = getSave().settings.controls.padEnabled
+    document.body.classList.toggle('has-pad', pad !== null && enabled)
+    const usable =
+      pad !== null && enabled && this.active && !this.busy && !this.careerOpen && !this.timeTrialOpen
+    if (!usable) {
+      this.padPrevButtons = []
+      this.padDirX = 0
+      this.padDirY = 0
+      return
+    }
+    const buttons = pad.buttons
+    const down = (i: number): boolean => {
+      const b = buttons[i]
+      return !!b && (b.pressed || b.value > 0.5)
+    }
+    const pressed = buttons.map((_, i) => down(i))
+    const edge = (i: number): boolean => down(i) && !this.padPrevButtons[i]
+    const ax = pad.axes[0] ?? 0
+    const ay = pad.axes[1] ?? 0
+    let dx = 0
+    let dy = 0
+    if (down(12) || ay < -0.55) dy = -1
+    else if (down(13) || ay > 0.55) dy = 1
+    if (down(14) || ax < -0.55) dx = -1
+    else if (down(15) || ax > 0.55) dx = 1
+    const now = performance.now()
+    const changed = dx !== this.padDirX || dy !== this.padDirY
+    if ((dx !== 0 || dy !== 0) && (changed || now >= this.padRepeatAt)) {
+      this.padNav(dx, dy)
+      this.padRepeatAt = now + (changed ? 380 : 140)
+    }
+    this.padDirX = dx
+    this.padDirY = dy
+    if (edge(0)) this.padConfirm()
+    if (edge(1)) this.padBack()
+    this.padPrevButtons = pressed
+  }
+
+  /** Move focus with the D-pad or left stick. Sliders step left and right. */
+  private padNav(dx: number, dy: number): void {
+    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const inSection = !!active && !!this.activeSection()?.contains(active)
+    if (inSection && active.tagName === 'INPUT' && (active as HTMLInputElement).type === 'range' && dx !== 0) {
+      const input = active as HTMLInputElement
+      const step = Number(input.step) || 1
+      const min = Number(input.min)
+      const max = Number(input.max)
+      const next = Math.min(max, Math.max(min, Number(input.value) + dx * step))
+      if (next !== Number(input.value)) {
+        input.value = String(next)
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+        input.dispatchEvent(new Event('change', { bubbles: true }))
+      }
+      return
+    }
+    const horizontalGroup = '[data-setting], .mm-filter, .mm-detail-tab, .mm-swatch, .mm-wheel-btn, .mm-tab, [data-lb-circuit]'
+    let key: string
+    if (dy !== 0) key = dy < 0 ? 'ArrowUp' : 'ArrowDown'
+    else if (inSection && active.closest(horizontalGroup)) key = dx < 0 ? 'ArrowLeft' : 'ArrowRight'
+    else key = dx < 0 ? 'ArrowUp' : 'ArrowDown'
+    // Reuse the keyboard navigation handlers for radios, tabs and focus order.
+    window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
+  }
+
+  /** A / cross: activate the focused control, or focus the first control. */
+  private padConfirm(): void {
+    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const btn = active?.closest<HTMLElement>('button')
+    if (btn && this.root.contains(btn) && !btn.matches(':disabled')) {
+      btn.click()
+      return
+    }
+    if (active && active.matches('input[type="text"], input[type="range"]')) return
+    const el = this.focusTarget(this.screen)
+    if (el) {
+      el.focus({ preventScroll: true })
+      this.reveal(el)
+    }
+  }
+
+  /** B / circle: close the venue picker, go back one screen, or leave a text field. */
+  private padBack(): void {
+    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    if (active && active.matches('input[type="text"]')) {
+      active.blur()
+      const el = this.focusTarget(this.screen)
+      if (el) el.focus({ preventScroll: true })
+      return
+    }
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  }
+
   // --------------------------------------------------------------- settings
   private setTab(tab: SettingsTab): void {
     this.tab = tab
@@ -1406,6 +1565,18 @@ export class MainMenu {
         break
       case 'controls.preset':
         if (raw === 'both' || raw === 'wasd' || raw === 'arrows') s.controls.preset = raw
+        break
+      case 'controls.padEnabled':
+        if (raw === 'on' || raw === 'off') s.controls.padEnabled = raw === 'on'
+        break
+      case 'controls.padSteerDeadzone':
+        if (raw === 'low' || raw === 'medium' || raw === 'high') s.controls.padSteerDeadzone = raw
+        break
+      case 'controls.padSteerSmoothing':
+        if (raw === 'low' || raw === 'medium' || raw === 'high') s.controls.padSteerSmoothing = raw
+        break
+      case 'controls.padTriggerDeadzone':
+        if (raw === 'low' || raw === 'medium' || raw === 'high') s.controls.padTriggerDeadzone = raw
         break
       case 'camera.mode':
         if (raw === 'chase' || raw === 'far' || raw === 'hood') s.camera.mode = raw
@@ -1451,16 +1622,18 @@ export class MainMenu {
       input.style.setProperty('--fill', `${pct}%`)
       this.q<HTMLOutputElement>(`#mm-vol-${key}-value`).textContent = `${pct}%`
     }
-    const keymap = this.q<HTMLElement>('#mm-keymap')
-    keymap.innerHTML = keyRows(s.controls.preset)
-      .map(
-        ([action, keys]) =>
-          `<div class="mm-keyrow"><span>${action}</span><span class="mm-keys">${keys
-            .split(' ')
-            .map((k) => `<kbd>${k}</kbd>`)
-            .join('')}</span></div>`,
-      )
-      .join('')
+    const rowsHtml = (rows: Array<[string, string]>): string =>
+      rows
+        .map(
+          ([action, keys]) =>
+            `<div class="mm-keyrow"><span>${action}</span><span class="mm-keys">${keys
+              .split(' ')
+              .map((k) => `<kbd>${k}</kbd>`)
+              .join('')}</span></div>`,
+        )
+        .join('')
+    this.q<HTMLElement>('#mm-keymap').innerHTML = rowsHtml(keyRows(s.controls.preset))
+    this.q<HTMLElement>('#mm-padmap').innerHTML = rowsHtml(padRows())
   }
 
   private readSetting(path: string): string {
@@ -1474,6 +1647,14 @@ export class MainMenu {
         return s.graphics.startWeather
       case 'controls.preset':
         return s.controls.preset
+      case 'controls.padEnabled':
+        return s.controls.padEnabled ? 'on' : 'off'
+      case 'controls.padSteerDeadzone':
+        return s.controls.padSteerDeadzone
+      case 'controls.padSteerSmoothing':
+        return s.controls.padSteerSmoothing
+      case 'controls.padTriggerDeadzone':
+        return s.controls.padTriggerDeadzone
       case 'camera.mode':
         return s.camera.mode
       case 'driving.steering':

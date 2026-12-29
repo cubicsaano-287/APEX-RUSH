@@ -94,6 +94,7 @@ export class Hud {
   private lastDamageKey = ''
   private readonly hintEl: HTMLElement
   private readonly pauseEl: HTMLElement
+  private readonly padChipEl: HTMLElement
   private readonly camNameEl: HTMLElement
   private readonly climateChipEl: HTMLElement
   private readonly climateNameEl: HTMLElement
@@ -172,6 +173,10 @@ export class Hud {
       <div id="hud-map" class="panel">
         <canvas id="minimap" width="${this.mapSize}" height="${this.mapSize}"></canvas>
         <div id="cam-chip"><span class="cam-dot"></span><span id="cam-name">CHASE</span></div>
+        <div id="pad-chip" title="Controller connected" aria-label="Controller connected">
+          <svg class="pad-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 8h10a4.5 4.5 0 0 1 4.4 5.4l-.6 3.1a2.8 2.8 0 0 1-5 1.2L14.5 16h-5l-1.3 1.7a2.8 2.8 0 0 1-5-1.2l-.6-3.1A4.5 4.5 0 0 1 7 8Z"/><path d="M8 11v3M6.5 12.5h3"/><circle cx="15.5" cy="11.5" r="0.9" fill="currentColor" stroke="none"/><circle cx="17.5" cy="13.5" r="0.9" fill="currentColor" stroke="none"/></svg>
+          <span>CONTROLLER</span>
+        </div>
         <div id="env-chip" title="${env.name} · ${data.layout.name}" style="--env-accent:${env.accentCss}"><span class="env-dot"></span><span id="env-name">${env.short}</span></div>
         <div id="climate-chip" title="Time and weather"><span class="climate-dot"></span><span id="climate-name">DAY · CLEAR</span></div>
       </div>
@@ -207,13 +212,16 @@ export class Hud {
           <div class="speedo-gear"><span class="gear-label">GEAR</span><span id="gear-value">N</span></div>
         </div>
       </div>
-      <div id="hud-hint">W / S &nbsp;throttle &amp; brake&nbsp;&nbsp;·&nbsp;&nbsp;A / D &nbsp;steer&nbsp;&nbsp;·&nbsp;&nbsp;SHIFT &nbsp;nitro&nbsp;&nbsp;·&nbsp;&nbsp;SPACE &nbsp;drift&nbsp;&nbsp;·&nbsp;&nbsp;C &nbsp;camera&nbsp;&nbsp;·&nbsp;&nbsp;BACKSPACE &nbsp;look back&nbsp;&nbsp;·&nbsp;&nbsp;ESC / P &nbsp;pause&nbsp;&nbsp;·&nbsp;&nbsp;R &nbsp;reset</div>
+      <div id="hud-hint"><span class="hint-keys">W / S &nbsp;throttle &amp; brake&nbsp;&nbsp;·&nbsp;&nbsp;A / D &nbsp;steer&nbsp;&nbsp;·&nbsp;&nbsp;SHIFT &nbsp;nitro&nbsp;&nbsp;·&nbsp;&nbsp;SPACE &nbsp;drift&nbsp;&nbsp;·&nbsp;&nbsp;C &nbsp;camera&nbsp;&nbsp;·&nbsp;&nbsp;BACKSPACE &nbsp;look back&nbsp;&nbsp;·&nbsp;&nbsp;ESC / P &nbsp;pause&nbsp;&nbsp;·&nbsp;&nbsp;R &nbsp;reset</span><span class="hint-pad">RT &nbsp;throttle&nbsp;&nbsp;·&nbsp;&nbsp;LT &nbsp;brake&nbsp;&nbsp;·&nbsp;&nbsp;L STICK / D-PAD &nbsp;steer&nbsp;&nbsp;·&nbsp;&nbsp;A &nbsp;drift&nbsp;&nbsp;·&nbsp;&nbsp;X &nbsp;nitro&nbsp;&nbsp;·&nbsp;&nbsp;RB &nbsp;hold look back&nbsp;&nbsp;·&nbsp;&nbsp;Y &nbsp;camera&nbsp;&nbsp;·&nbsp;&nbsp;START &nbsp;pause</span></div>
       <div id="hud-center"><div id="countdown"></div></div>
       <div id="hud-pause" class="hidden">
         <div class="pause-card panel inline">
           <div class="pause-title">PAUSED</div>
           <div class="pause-keys">
             <span><b>ESC / P</b> resume</span><span><b>C</b> camera</span><span><b>BACKSPACE</b> hold to look back</span><span><b>R</b> reset car</span>
+          </div>
+          <div class="pause-keys pad-pause-keys">
+            <span><b>START</b> resume</span><span><b>Y</b> camera</span><span><b>RB</b> hold to look back</span><span><b>X</b> nitro</span><span><b>A</b> drift</span>
           </div>
           <div class="pause-keys touch-pause-keys">
             <span><b>PAUSE</b> resume</span><span><b>CAM</b> camera</span><span><b>LOOK</b> hold to look back</span><span><b>RESET</b> car</span><span><b>AUTO GAS</b> on / off</span>
@@ -259,6 +267,7 @@ export class Hud {
     }
     this.hintEl = q<HTMLElement>('#hud-hint')
     this.pauseEl = q<HTMLElement>('#hud-pause')
+    this.padChipEl = q<HTMLElement>('#pad-chip')
     this.camNameEl = q<HTMLElement>('#cam-name')
     this.climateChipEl = q<HTMLElement>('#climate-chip')
     this.climateNameEl = q<HTMLElement>('#climate-name')
@@ -383,6 +392,12 @@ export class Hud {
   /** Overlay element used to mount the pause menu and audio settings panel. */
   get pauseOverlay(): HTMLElement {
     return this.pauseEl
+  }
+
+  /** Show the controller graphic and swap hints to the pad layout. */
+  setPadConnected(connected: boolean): void {
+    this.padChipEl.classList.toggle('is-on', connected)
+    document.body.classList.toggle('has-pad', connected)
   }
 
   setCameraName(name: string): void {

@@ -36,6 +36,18 @@ type HoldAction = (typeof HOLD_ACTIONS)[number]
 export type InputAction = 'camera' | 'pause' | 'reset'
 export type InputBinding = HoldAction | InputAction
 
+/** Gamepad tuning from the controller settings. Omitted fields use the defaults. */
+export interface GamepadOptions {
+  /** False turns controller input off (the pad is still detected for the UI). */
+  enabled?: boolean
+  /** Stick travel ignored around the centre, 0..1. */
+  steerDeadzone?: number
+  /** Trigger travel ignored at rest, 0..1. */
+  triggerDeadzone?: number
+  /** Steering smoothing per second: higher is faster, lower is softer. */
+  steerSmoothRate?: number
+}
+
 /** Options for the on-screen touch controls. */
 export interface TouchControlOptions {
   /** Start with auto gas on (touch players do not need a finger on GAS). */
@@ -87,14 +99,23 @@ export class Input {
   private padPrevButtons: boolean[] = []
   // After a focus loss, skip button edges once so a held button does not fire.
   private padSkipEdges = false
+  private padConnectedFlag = false
+  readonly padEnabled: boolean
+  private readonly padSteerDeadzone: number
+  private readonly padTriggerDeadzone: number
+  private readonly padSteerSmoothRate: number
   private touchRoot: HTMLDivElement | null = null
   /** Touch helper: hold the throttle without a finger on GAS. */
   private autoThrottle = false
   private autoThrottleButton: HTMLButtonElement | null = null
   private onAutoThrottleChange?: (on: boolean) => void
 
-  constructor(bindings: InputBindings = {}) {
+  constructor(bindings: InputBindings = {}, pad: GamepadOptions = {}) {
     this.bindings = { ...DEFAULT_BINDINGS, ...bindings }
+    this.padEnabled = pad.enabled !== false
+    this.padSteerDeadzone = pad.steerDeadzone ?? PAD_STEER_DEADZONE
+    this.padTriggerDeadzone = pad.triggerDeadzone ?? PAD_TRIGGER_DEADZONE
+    this.padSteerSmoothRate = pad.steerSmoothRate ?? PAD_STEER_SMOOTH_RATE
     window.addEventListener('keydown', this.onKeyDown)
     window.addEventListener('keyup', this.onKeyUp)
     window.addEventListener('blur', this.clearHeld)
@@ -178,7 +199,10 @@ export class Input {
         if (p.mapping === 'standard') break
       }
     }
-    const connected = pad !== null
+    // A connected pad is reported even when controller input is off, so the
+    // HUD can still show the controller graphic.
+    this.padConnectedFlag = pad !== null
+    const connected = this.padEnabled && pad !== null
     const buttons = pad ? pad.buttons : []
     const down = (i: number): boolean => {
       const b = buttons[i]
@@ -186,7 +210,7 @@ export class Input {
     }
     const trigger = (i: number): number => {
       const b = buttons[i]
-      return b ? applyDeadzone(b.value, PAD_TRIGGER_DEADZONE) : 0
+      return b ? applyDeadzone(b.value, this.padTriggerDeadzone) : 0
     }
 
     // One-shot actions fire on the press edge only, not while the button is held.
@@ -205,11 +229,11 @@ export class Input {
 
     // Steering: +1 = left, the same sign as the keyboard steer value.
     // Apply the deadzone, then smooth the stick for finer control.
-    let targetSteer = connected ? -applyDeadzone(pad?.axes[0] ?? 0, PAD_STEER_DEADZONE) : 0
+    let targetSteer = connected ? -applyDeadzone(pad?.axes[0] ?? 0, this.padSteerDeadzone) : 0
     if (connected && down(PAD.dpadLeft) !== down(PAD.dpadRight)) {
       targetSteer = down(PAD.dpadLeft) ? 1 : -1
     }
-    const blend = 1 - Math.exp(-PAD_STEER_SMOOTH_RATE * Math.max(0, dt))
+    const blend = 1 - Math.exp(-this.padSteerSmoothRate * Math.max(0, dt))
     this.padSteer += (targetSteer - this.padSteer) * blend
     if (targetSteer === 0 && Math.abs(this.padSteer) < 0.001) this.padSteer = 0
 
@@ -226,6 +250,11 @@ export class Input {
       this.padNitro = false
       this.padLookBack = false
     }
+  }
+
+  /** True while a gamepad is connected, even when controller input is off. */
+  get padConnected(): boolean {
+    return this.padConnectedFlag
   }
 
   /** Throttle input, 0..1. Auto gas holds it while the brake is up. */

@@ -219,6 +219,26 @@
   flex: none;
 }
 
+.mm-pad-chip {
+  display: none;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 11px;
+  font-family: var(--mm-display);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: var(--mm-accent-2);
+  background: rgba(10, 13, 18, 0.5);
+  border: 1px solid rgba(255, 138, 42, 0.55);
+  border-radius: 3px;
+  white-space: nowrap;
+}
+
+.has-pad .mm-pad-chip {
+  display: inline-flex;
+}
+
 .mm-sound {
   font-family: var(--mm-display);
   font-size: 11px;
@@ -713,6 +733,34 @@
 .mm-home-note kbd {
   font-size: 11px;
   padding: 3px 5px;
+}
+
+/* Menu hints switch to the controller layout while a pad is connected. */
+.mm-home-note .mm-pad-only,
+.mm-footer-hints .mm-pad-hints {
+  display: none;
+}
+
+.has-pad .mm-home-note .mm-pad-only {
+  display: inline-flex;
+}
+
+.has-pad .mm-home-note span:not(.mm-pad-only) {
+  display: none;
+}
+
+.has-pad .mm-footer-hints .mm-key-hints {
+  display: none;
+}
+
+.has-pad .mm-footer-hints .mm-pad-hints {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.mm-pad-section-label {
+  margin: 22px 0 4px;
 }
 
 /* ----------------------------------------------------------------- play */

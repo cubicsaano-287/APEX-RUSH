@@ -34,6 +34,9 @@ import {
   bindingsForPreset,
   CAMERA_MODE_NAME,
   getSave,
+  PAD_STEER_DEADZONE_BY,
+  PAD_STEER_SMOOTH_RATE_BY,
+  PAD_TRIGGER_DEADZONE_BY,
   persistSave,
   recordLap,
   recordSessionStart,
@@ -135,6 +138,10 @@ export class Game {
   private bestMs: number | null = null
   private lastMs: number | null = null
   private hintDismissed = false
+  /** Controller input setting for this drive. */
+  private readonly padUiEnabled: boolean
+  /** Last shown controller state for the HUD; null until the first frame. */
+  private padUiOn: boolean | null = null
   /** False while the player is still on the grid waiting for the first line crossing. */
   private lapTimingStarted = false
   /** Lap bookkeeping for the save profile (clean lap, top speed). */
@@ -319,13 +326,19 @@ export class Game {
       }
     }
     if (settings.controls.preset === 'arrows') {
-      const hint = container.querySelector<HTMLElement>('#hud-hint')
-      if (hint) {
-        hint.innerHTML =
+      const keys = container.querySelector<HTMLElement>('#hud-hint .hint-keys')
+      if (keys) {
+        keys.innerHTML =
           '↑ / ↓ &nbsp;throttle &amp; brake&nbsp;&nbsp;·&nbsp;&nbsp;← / → &nbsp;steer&nbsp;&nbsp;·&nbsp;&nbsp;SHIFT &nbsp;nitro&nbsp;&nbsp;·&nbsp;&nbsp;SPACE &nbsp;drift&nbsp;&nbsp;·&nbsp;&nbsp;C &nbsp;camera&nbsp;&nbsp;·&nbsp;&nbsp;BACKSPACE &nbsp;look back&nbsp;&nbsp;·&nbsp;&nbsp;ESC / P &nbsp;pause&nbsp;&nbsp;·&nbsp;&nbsp;R &nbsp;reset'
       }
     }
-    this.input = new Input(bindingsForPreset(settings.controls.preset))
+    this.padUiEnabled = settings.controls.padEnabled
+    this.input = new Input(bindingsForPreset(settings.controls.preset), {
+      enabled: settings.controls.padEnabled,
+      steerDeadzone: PAD_STEER_DEADZONE_BY[settings.controls.padSteerDeadzone],
+      triggerDeadzone: PAD_TRIGGER_DEADZONE_BY[settings.controls.padTriggerDeadzone],
+      steerSmoothRate: PAD_STEER_SMOOTH_RATE_BY[settings.controls.padSteerSmoothing],
+    })
     this.input.attachTouchControls(container, {
       autoThrottle: settings.driving.autoGas,
       onAutoThrottleChange: (on) => {
@@ -511,6 +524,11 @@ export class Game {
 
     // Read the gamepad before global input so pad pause/camera work this frame.
     this.input.pollGamepad(dt)
+    const padOn = this.input.padConnected && this.padUiEnabled
+    if (padOn !== this.padUiOn) {
+      this.padUiOn = padOn
+      this.hud.setPadConnected(padOn)
+    }
     this.handleGlobalInput()
     // Climate also animates while paused, so time/weather changes preview live.
     this.updateClimate(dt)

@@ -33,6 +33,27 @@ export type WetAssistChoice = 'standard' | 'assisted'
 export type FxChoice = GraphicsQuality
 export type StartTimeChoice = 'auto' | 'day' | 'sunset' | 'night'
 export type StartWeatherChoice = 'clear' | 'rain'
+/** Controller option levels, from smallest to largest. */
+export type PadLevelChoice = 'low' | 'medium' | 'high'
+
+/** Steering deadzone value for each controller deadzone option. */
+export const PAD_STEER_DEADZONE_BY: Record<PadLevelChoice, number> = {
+  low: 0.08,
+  medium: 0.15,
+  high: 0.25,
+}
+/** Trigger deadzone value for each controller deadzone option. */
+export const PAD_TRIGGER_DEADZONE_BY: Record<PadLevelChoice, number> = {
+  low: 0.03,
+  medium: 0.06,
+  high: 0.12,
+}
+/** Steering smoothing per second for each option (low smoothing = fast response). */
+export const PAD_STEER_SMOOTH_RATE_BY: Record<PadLevelChoice, number> = {
+  low: 24,
+  medium: 14,
+  high: 8,
+}
 
 
 export interface LapRecord {
@@ -85,6 +106,14 @@ export interface SaveData {
     }
     controls: {
       preset: ControlPreset
+      /** Controller input on or off. */
+      padEnabled: boolean
+      /** Left-stick steering deadzone option. */
+      padSteerDeadzone: PadLevelChoice
+      /** Analog steering smoothing option. */
+      padSteerSmoothing: PadLevelChoice
+      /** Trigger (throttle and brake) deadzone option. */
+      padTriggerDeadzone: PadLevelChoice
     }
     camera: {
       mode: CameraChoice
@@ -146,7 +175,13 @@ function defaultSave(): SaveData {
     },
     settings: {
       graphics: { fx: coarse ? 'low' : 'high', setupDone: false, startTime: 'auto', startWeather: 'clear' },
-      controls: { preset: 'both' },
+      controls: {
+        preset: 'both',
+        padEnabled: true,
+        padSteerDeadzone: 'medium',
+        padSteerSmoothing: 'medium',
+        padTriggerDeadzone: 'medium',
+      },
       camera: { mode: 'chase', fov: 0 },
       driving: {
         steering: 'standard',
@@ -241,7 +276,13 @@ export function sanitizeSave(raw: unknown): SaveData {
         startTime: oneOf(gr.startTime, ['auto', 'day', 'sunset', 'night'] as const, 'auto'),
         startWeather: oneOf(gr.startWeather, ['clear', 'rain'] as const, 'clear'),
       },
-      controls: { preset: oneOf(co.preset, ['both', 'wasd', 'arrows'] as const, 'both') },
+      controls: {
+        preset: oneOf(co.preset, ['both', 'wasd', 'arrows'] as const, 'both'),
+        padEnabled: typeof co.padEnabled === 'boolean' ? co.padEnabled : true,
+        padSteerDeadzone: oneOf(co.padSteerDeadzone, ['low', 'medium', 'high'] as const, 'medium'),
+        padSteerSmoothing: oneOf(co.padSteerSmoothing, ['low', 'medium', 'high'] as const, 'medium'),
+        padTriggerDeadzone: oneOf(co.padTriggerDeadzone, ['low', 'medium', 'high'] as const, 'medium'),
+      },
       camera: {
         mode: oneOf(ca.mode, ['chase', 'far', 'hood'] as const, 'chase'),
         fov: Math.round(clampNum(ca.fov, -6, 6, 0)),
