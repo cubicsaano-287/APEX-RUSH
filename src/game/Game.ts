@@ -322,7 +322,7 @@ export class Game {
       const hint = container.querySelector<HTMLElement>('#hud-hint')
       if (hint) {
         hint.innerHTML =
-          '↑ / ↓ &nbsp;throttle &amp; brake&nbsp;&nbsp;·&nbsp;&nbsp;← / → &nbsp;steer&nbsp;&nbsp;·&nbsp;&nbsp;SHIFT &nbsp;nitro&nbsp;&nbsp;·&nbsp;&nbsp;SPACE &nbsp;drift&nbsp;&nbsp;·&nbsp;&nbsp;C &nbsp;camera&nbsp;&nbsp;·&nbsp;&nbsp;ESC / P &nbsp;pause&nbsp;&nbsp;·&nbsp;&nbsp;R &nbsp;reset'
+          '↑ / ↓ &nbsp;throttle &amp; brake&nbsp;&nbsp;·&nbsp;&nbsp;← / → &nbsp;steer&nbsp;&nbsp;·&nbsp;&nbsp;SHIFT &nbsp;nitro&nbsp;&nbsp;·&nbsp;&nbsp;SPACE &nbsp;drift&nbsp;&nbsp;·&nbsp;&nbsp;C &nbsp;camera&nbsp;&nbsp;·&nbsp;&nbsp;BACKSPACE &nbsp;look back&nbsp;&nbsp;·&nbsp;&nbsp;ESC / P &nbsp;pause&nbsp;&nbsp;·&nbsp;&nbsp;R &nbsp;reset'
       }
     }
     this.input = new Input(bindingsForPreset(settings.controls.preset))
@@ -479,6 +479,7 @@ export class Game {
     this.accumulator = 0
     this.lastTime = performance.now()
     this.hud.setPaused(paused)
+    if (paused) this.chase.cancelLookBack()
     this.audioPanel.close()
     this.audio.setPaused(paused)
   }
@@ -552,7 +553,8 @@ export class Game {
     this.vehicle.sync(dt)
     this.raceField.sync(dt)
     this.nitroFx.update(dt, this.nitro.power, this.nitro.active)
-    this.chase.update(dt, this.vehicle)
+    // Hold Backspace (or the LOOK touch button) to look back while driving.
+    this.chase.update(dt, this.vehicle, this.input.lookBack && !this.paused && this.state !== 'finished')
     // Nitro adds a small FOV push on top of the normal camera FOV. With nitro
     // off (power 0) the camera FOV and all camera motion stay untouched.
     if (this.nitro.power > 0) {

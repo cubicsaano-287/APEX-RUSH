@@ -43,6 +43,8 @@ export class ChaseCamera {
   private clearance = 1
   private overhead = 0
   private fov: number
+  /** Blend 0..1 between the chase view and the look-back view. */
+  private lookBackBlend = 0
   private cut = false
   private obstacleQuery: ObstacleQuery | null = null
   /** Player FOV offset in degrees from the camera settings. */
@@ -88,7 +90,16 @@ export class ChaseCamera {
     this.place(0, vehicle, true, yaw)
   }
 
-  update(dt: number, vehicle: Vehicle): void {
+  /** Drop any look-back blend at once (used when the game pauses). */
+  cancelLookBack(): void {
+    this.lookBackBlend = 0
+  }
+
+  update(dt: number, vehicle: Vehicle, lookBack = false): void {
+    const target = lookBack ? 1 : 0
+    if (this.cut) this.lookBackBlend = target
+    else this.lookBackBlend += (target - this.lookBackBlend) * smooth(target > this.lookBackBlend ? 12 : 9, dt)
+    if (this.lookBackBlend < 0.0005) this.lookBackBlend = 0
     this.place(dt, vehicle, this.cut)
     this.cut = false
   }
@@ -117,6 +128,7 @@ export class ChaseCamera {
     this.steerVis = 0
     this.clearance = 1
     this.overhead = 0
+    this.lookBackBlend = 0
 
     const fovTarget =
       mode.fov + this.fovOffset + (mode.maxFov - mode.fov) * Math.pow(ratio, 1.15) + this.fovKick(vehicle)
@@ -204,6 +216,22 @@ export class ChaseCamera {
     let camY = carY + this.height
     let camZ = carZ - dirZ * this.dist + leftZ * this.lateral
 
+    // Look-back: swing the rig on an arc around the car to a spot in front of
+    // it, slightly further out and higher, so the car and road behind are seen.
+    const lb = this.lookBackBlend
+    if (lb > 0.0001) {
+      const bx = camX - carX
+      const bz = camZ - carZ
+      const len = Math.hypot(bx, bz) || 1
+      const scale = (len + (1.1 + this.aspectBoost()) * lb) / len
+      const ang = Math.PI * lb
+      const cs = Math.cos(ang)
+      const sn = Math.sin(ang)
+      camX = carX + (bx * cs + bz * sn) * scale
+      camZ = carZ + (-bx * sn + bz * cs) * scale
+      camY = carY + this.height + lb * 0.45
+    }
+
     // Obstacle avoidance: pull in quickly when blocked, ease back out slowly.
     let wantClear = 1
     let wantOverhead = 0
@@ -259,9 +287,11 @@ export class ChaseCamera {
     }
     camY = Math.max(camY, 0.8)
 
-    const lookX = carX + dirX * this.lookAhead + leftX * this.lateral * 0.6
-    const lookY = carY + 1.0
-    const lookZ = carZ + dirZ * this.lookAhead + leftZ * this.lateral * 0.6
+    const along = this.lookAhead * (1 - 2 * lb)
+    const latLook = this.lateral * 0.6 * (1 - 2 * lb)
+    const lookX = carX + dirX * along + leftX * latLook
+    const lookY = carY + 1.0 + lb * 0.25
+    const lookZ = carZ + dirZ * along + leftZ * latLook
     this.look.set(lookX, lookY, lookZ)
     this.pos.set(camX, camY, camZ)
     this.camera.position.copy(this.pos)

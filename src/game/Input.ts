@@ -1,7 +1,7 @@
 /** Keyboard and touch input. Key bindings can be overridden per action. */
 
-const PREVENT_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'])
-const HOLD_ACTIONS = ['throttle', 'brake', 'left', 'right', 'handbrake', 'nitro'] as const
+const PREVENT_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Backspace'])
+const HOLD_ACTIONS = ['throttle', 'brake', 'left', 'right', 'handbrake', 'nitro', 'lookBack'] as const
 type HoldAction = (typeof HOLD_ACTIONS)[number]
 export type InputAction = 'camera' | 'pause' | 'reset'
 export type InputBinding = HoldAction | InputAction
@@ -22,6 +22,8 @@ export const DEFAULT_BINDINGS: Readonly<Record<InputBinding, readonly string[]>>
   right: ['KeyD', 'ArrowRight'],
   handbrake: ['Space'],
   nitro: ['ShiftLeft', 'ShiftRight'],
+  // Hold to swing the camera to the front of the car and look back.
+  lookBack: ['Backspace'],
   camera: ['KeyC'],
   // P is an alternate pause key: in browser fullscreen Escape leaves fullscreen.
   pause: ['Escape', 'KeyP'],
@@ -42,6 +44,7 @@ export class Input {
     right: false,
     handbrake: false,
     nitro: false,
+    lookBack: false,
   }
   private queued = new Set<InputAction>()
   private touchRoot: HTMLDivElement | null = null
@@ -140,6 +143,11 @@ export class Input {
     return this.held('nitro') || this.touch.nitro
   }
 
+  /** True while the look-back control is held (Backspace key or touch button). */
+  get lookBack(): boolean {
+    return this.held('lookBack') || this.touch.lookBack
+  }
+
   /** Read and clear a one-shot action (camera, pause, reset). */
   consume(action: InputAction): boolean {
     if (!this.queued.has(action)) return false
@@ -177,6 +185,7 @@ export class Input {
         <div class="touch-aux-row">
           <button class="t-btn small nitro" data-act="nitro" aria-label="Nitro boost">NITRO</button>
           <button class="t-btn small" data-act="handbrake" aria-label="Handbrake">DRIFT</button>
+          <button class="t-btn small" data-act="lookBack" aria-label="Look back">LOOK</button>
         </div>
         <div class="touch-pedal-row">
           <button class="t-btn" data-act="brake" aria-label="Brake">BRAKE</button>

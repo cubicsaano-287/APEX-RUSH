@@ -141,6 +141,7 @@ function keyRows(preset: ControlPreset): Array<[string, string]> {
       ['HANDBRAKE', 'SPACE'],
       ['NITRO', 'SHIFT'],
       ['CAMERA', 'C'],
+      ['LOOK BACK', 'HOLD BACKSPACE'],
       ['PAUSE', 'ESC / P'],
       ['RESET CAR', 'R'],
     ]
@@ -154,6 +155,7 @@ function keyRows(preset: ControlPreset): Array<[string, string]> {
       ['HANDBRAKE', 'SPACE'],
       ['NITRO', 'SHIFT'],
       ['CAMERA', 'C'],
+      ['LOOK BACK', 'HOLD BACKSPACE'],
       ['PAUSE', 'ESC / P'],
       ['RESET CAR', 'R'],
     ]

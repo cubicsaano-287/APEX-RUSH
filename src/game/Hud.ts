@@ -207,16 +207,16 @@ export class Hud {
           <div class="speedo-gear"><span class="gear-label">GEAR</span><span id="gear-value">N</span></div>
         </div>
       </div>
-      <div id="hud-hint">W / S &nbsp;throttle &amp; brake&nbsp;&nbsp;·&nbsp;&nbsp;A / D &nbsp;steer&nbsp;&nbsp;·&nbsp;&nbsp;SHIFT &nbsp;nitro&nbsp;&nbsp;·&nbsp;&nbsp;SPACE &nbsp;drift&nbsp;&nbsp;·&nbsp;&nbsp;C &nbsp;camera&nbsp;&nbsp;·&nbsp;&nbsp;ESC / P &nbsp;pause&nbsp;&nbsp;·&nbsp;&nbsp;R &nbsp;reset</div>
+      <div id="hud-hint">W / S &nbsp;throttle &amp; brake&nbsp;&nbsp;·&nbsp;&nbsp;A / D &nbsp;steer&nbsp;&nbsp;·&nbsp;&nbsp;SHIFT &nbsp;nitro&nbsp;&nbsp;·&nbsp;&nbsp;SPACE &nbsp;drift&nbsp;&nbsp;·&nbsp;&nbsp;C &nbsp;camera&nbsp;&nbsp;·&nbsp;&nbsp;BACKSPACE &nbsp;look back&nbsp;&nbsp;·&nbsp;&nbsp;ESC / P &nbsp;pause&nbsp;&nbsp;·&nbsp;&nbsp;R &nbsp;reset</div>
       <div id="hud-center"><div id="countdown"></div></div>
       <div id="hud-pause" class="hidden">
         <div class="pause-card panel inline">
           <div class="pause-title">PAUSED</div>
           <div class="pause-keys">
-            <span><b>ESC / P</b> resume</span><span><b>C</b> camera</span><span><b>R</b> reset car</span>
+            <span><b>ESC / P</b> resume</span><span><b>C</b> camera</span><span><b>BACKSPACE</b> hold to look back</span><span><b>R</b> reset car</span>
           </div>
           <div class="pause-keys touch-pause-keys">
-            <span><b>PAUSE</b> resume</span><span><b>CAM</b> camera</span><span><b>RESET</b> car</span><span><b>AUTO GAS</b> on / off</span>
+            <span><b>PAUSE</b> resume</span><span><b>CAM</b> camera</span><span><b>LOOK</b> hold to look back</span><span><b>RESET</b> car</span><span><b>AUTO GAS</b> on / off</span>
           </div>
         </div>
       </div>
