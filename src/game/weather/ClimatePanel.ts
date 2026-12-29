@@ -1,6 +1,7 @@
 import type { AudioManager } from '../audio/AudioManager'
 import type { ClimateSystem } from './ClimateSystem'
 import type { FxQuality, TimeMode, WeatherMode } from './types'
+import { GRAPHICS_QUALITIES, QUALITY_PROFILES } from '../quality'
 
 const TIME_LABELS: Record<TimeMode, string> = {
   auto: 'AUTO',
@@ -9,7 +10,7 @@ const TIME_LABELS: Record<TimeMode, string> = {
   night: 'NIGHT',
 }
 const WEATHER_LABELS: Record<WeatherMode, string> = { clear: 'CLEAR', rain: 'RAIN' }
-const FX_LABELS: Record<FxQuality, string> = { high: 'HIGH', low: 'LOW' }
+const FX_LABELS: Record<FxQuality, string> = { low: 'LOW', medium: 'MED', high: 'HIGH', ultra: 'ULTRA' }
 
 /**
  * Pause-menu climate controls: time of day, weather and effect quality.
@@ -94,11 +95,11 @@ export class ClimatePanel {
         mode,
       )
     }
-    for (const q of ['high', 'low'] as const) {
+    for (const q of GRAPHICS_QUALITIES) {
       addButton(
         grid('fx'),
         FX_LABELS[q],
-        q === 'high' ? 'Full rain, floodlight pools and reflections' : 'Fewer rain drops, no light pools and lower resolution',
+        QUALITY_PROFILES[q].desc,
         () => this.climate.setQuality(q),
         this.fxButtons,
         q,
@@ -136,7 +137,7 @@ export class ClimatePanel {
     this.descEl.textContent =
       `Rain lowers grip up to ${pct}% when the road is wet. ` +
       `This venue rain: ${Math.round(rain.scale * 100)}% strength, ${rain.drops} streaks (high), fog closes in. ` +
-      `Low FX draws fewer streaks, turns off floodlight pools and lowers resolution.`
+      `Graphics quality controls rain streaks, shadows, reflections, floodlight pools and resolution. Low is the fastest.`
   }
 
   dispose(): void {

@@ -11,6 +11,7 @@ import {
 import { UPGRADE_CATEGORY_IDS, clampUpgradeLevel } from '../vehicles/upgrades'
 import type { UpgradeCategoryId, WheelStyleId } from '../vehicles/types'
 import { DEFAULT_AI_DIFFICULTY, isAIDifficultyId, type AIDifficultyId } from '../aiConfig'
+import { GRAPHICS_QUALITIES, type GraphicsQuality } from '../quality'
 import { DAMAGE_MODES, DEFAULT_DAMAGE_MODE, type DamageMode } from '../damage/DamageState'
 import { createDefaultCareerData, sanitizeCareerData, type CareerSaveData } from '../career/saveData'
 import {
@@ -29,7 +30,7 @@ export type ControlPreset = 'both' | 'wasd' | 'arrows'
 export type CameraChoice = 'chase' | 'far' | 'hood'
 export type SteerChoice = 'touring' | 'standard' | 'sharp'
 export type WetAssistChoice = 'standard' | 'assisted'
-export type FxChoice = 'high' | 'low'
+export type FxChoice = GraphicsQuality
 export type StartTimeChoice = 'auto' | 'day' | 'sunset' | 'night'
 export type StartWeatherChoice = 'clear' | 'rain'
 
@@ -75,7 +76,10 @@ export interface SaveData {
   }
   settings: {
     graphics: {
+      /** Graphics quality tier: render resolution, shadows, reflections, rain and sky detail. */
       fx: FxChoice
+      /** True after the player closes the first-run graphics setup popup. */
+      setupDone: boolean
       startTime: StartTimeChoice
       startWeather: StartWeatherChoice
     }
@@ -93,6 +97,8 @@ export interface SaveData {
       aiDifficulty: AIDifficultyId
       /** Vehicle damage model: arcade (cosmetic), simulation or realistic. */
       damageMode: DamageMode
+      /** Touch controls hold the throttle automatically, so one finger can steer. */
+      autoGas: boolean
     }
   }
   bestLaps: Partial<Record<EnvironmentId, number>>
@@ -139,7 +145,7 @@ function defaultSave(): SaveData {
       barrierHits: 0,
     },
     settings: {
-      graphics: { fx: coarse ? 'low' : 'high', startTime: 'auto', startWeather: 'clear' },
+      graphics: { fx: coarse ? 'low' : 'high', setupDone: false, startTime: 'auto', startWeather: 'clear' },
       controls: { preset: 'both' },
       camera: { mode: 'chase', fov: 0 },
       driving: {
@@ -147,6 +153,7 @@ function defaultSave(): SaveData {
         wetAssist: 'standard',
         aiDifficulty: DEFAULT_AI_DIFFICULTY,
         damageMode: DEFAULT_DAMAGE_MODE,
+        autoGas: coarse,
       },
     },
     bestLaps: {},
@@ -229,7 +236,8 @@ export function sanitizeSave(raw: unknown): SaveData {
     },
     settings: {
       graphics: {
-        fx: oneOf(gr.fx, ['high', 'low'] as const, base.settings.graphics.fx),
+        fx: oneOf(gr.fx, GRAPHICS_QUALITIES, base.settings.graphics.fx),
+        setupDone: gr.setupDone === true,
         startTime: oneOf(gr.startTime, ['auto', 'day', 'sunset', 'night'] as const, 'auto'),
         startWeather: oneOf(gr.startWeather, ['clear', 'rain'] as const, 'clear'),
       },
@@ -243,6 +251,7 @@ export function sanitizeSave(raw: unknown): SaveData {
         wetAssist: oneOf(dr.wetAssist, ['standard', 'assisted'] as const, 'standard'),
         aiDifficulty: isAIDifficultyId(dr.aiDifficulty) ? dr.aiDifficulty : DEFAULT_AI_DIFFICULTY,
         damageMode: oneOf(dr.damageMode, DAMAGE_MODES, DEFAULT_DAMAGE_MODE),
+        autoGas: typeof dr.autoGas === 'boolean' ? dr.autoGas : base.settings.driving.autoGas,
       },
     },
     bestLaps,

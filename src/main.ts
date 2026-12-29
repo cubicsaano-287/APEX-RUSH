@@ -6,6 +6,8 @@ import './online.css'
 import { AudioManager } from './game/audio/AudioManager'
 import { getSave } from './game/menu/save'
 import { MainMenu } from './game/menu/MainMenu'
+import { showGraphicsSetup } from './game/menu/GraphicsSetup'
+import { applyQualityToBody } from './game/quality'
 import type { GameLaunch } from './game/career/types'
 import {
   ensureImportedModelForVehicle,
@@ -30,6 +32,9 @@ function getAudio(): AudioManager {
   if (!audioInstance) audioInstance = new AudioManager()
   return audioInstance
 }
+
+// Match CSS cost trims (for example, no blur on the lowest tier) to the saved tier.
+applyQualityToBody(getSave().settings.graphics.fx)
 
 const params = new URLSearchParams(window.location.search)
 const directPlay = params.get('play') === '1'
@@ -118,6 +123,8 @@ async function startMenu(): Promise<void> {
     Object.defineProperty(window, '__menu', { value: menu, configurable: true })
     Object.defineProperty(window, '__career', { get: () => menu.careerScreen, configurable: true })
     Object.defineProperty(window, '__timetrial', { get: () => menu.timeTrialScreen, configurable: true })
+    // First open on this device: help the player pick a graphics setting.
+    if (!getSave().settings.graphics.setupDone) showGraphicsSetup()
     // Returning from a career race reloads with ?career=1 and reopens Career Mode.
     if (params.get('career') === '1') menu.openCareer()
     // Return links from Time Trial reload with ?timetrial=1 and reopen the setup screen.

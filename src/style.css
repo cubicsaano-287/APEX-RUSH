@@ -26,7 +26,13 @@ body {
   -moz-osx-font-smoothing: grayscale;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
   overscroll-behavior: none;
+  /* Keep the page still on phones: no pull-to-refresh, no bounce, no pan. */
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  touch-action: none;
 }
 
 #app {
@@ -41,6 +47,19 @@ body {
   height: 100%;
   touch-action: none;
   outline: none;
+}
+
+/* The HUD never scrolls or zooms the page while the player touches it. */
+#hud,
+#hud * {
+  touch-action: none;
+}
+
+/* Lowest graphics tier: skip the expensive backdrop blur on HUD panels. */
+body[data-quality='low'] .panel,
+body[data-quality='low'] .pause-card {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 /* ------------------------------------------------------------------ HUD */
@@ -1502,6 +1521,205 @@ body {
     top: 196px;
     left: 10px;
     transform: none;
+  }
+}
+
+/* --------------------------------------------------- graphics setup popup */
+
+.gfx-setup {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(4, 7, 10, 0.78);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.gfx-setup-card {
+  width: min(560px, 100%);
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 24px 24px 20px;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background: linear-gradient(160deg, rgba(22, 29, 36, 0.98), rgba(11, 15, 19, 0.98));
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+
+.gfx-setup-eyebrow {
+  margin: 0 0 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  color: var(--accent);
+}
+
+.gfx-setup-title {
+  margin: 0 0 8px;
+  font-size: clamp(22px, 4vw, 30px);
+  font-weight: 800;
+  font-style: italic;
+  letter-spacing: 0.02em;
+}
+
+.gfx-setup-sub {
+  margin: 0 0 16px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.gfx-setup-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.gfx-setup-opt {
+  display: block;
+  width: 100%;
+  padding: 12px 14px;
+  text-align: left;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--ink);
+  font-family: var(--font);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.gfx-setup-opt.is-on {
+  border-color: var(--accent);
+  background: rgba(255, 154, 60, 0.12);
+  box-shadow: inset 0 0 0 1px rgba(255, 154, 60, 0.35);
+}
+
+.gfx-setup-opt-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 3px;
+}
+
+.gfx-setup-opt-name {
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+}
+
+.gfx-setup-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  background: var(--accent);
+  color: #14181c;
+}
+
+.gfx-setup-opt-desc {
+  display: block;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.gfx-setup-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.gfx-setup-note {
+  font-size: 11px;
+  color: var(--muted);
+  letter-spacing: 0.06em;
+}
+
+.gfx-setup-go {
+  padding: 12px 26px;
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ffb257, #ff7a2f);
+  color: #14181c;
+  font: 800 14px var(--font);
+  letter-spacing: 0.14em;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.gfx-setup-go:active {
+  transform: scale(0.97);
+}
+
+@media (max-width: 420px) {
+  .gfx-setup-card {
+    padding: 18px 16px 16px;
+  }
+  .gfx-setup-foot {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+  .gfx-setup-note {
+    text-align: center;
+  }
+}
+
+/* ------------------------------------------- touch layout and safe areas */
+
+#touch-ui.auto-gas .touch-pedal-row .t-btn[data-act='throttle'] {
+  display: none;
+}
+
+.t-btn.auto.is-on {
+  border-color: rgba(255, 154, 60, 0.85);
+  color: var(--accent-soft);
+  background: radial-gradient(circle at 35% 30%, rgba(255, 176, 96, 0.42), rgba(120, 60, 18, 0.62));
+}
+
+.touch-steer {
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+}
+
+.touch-pedals {
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+}
+
+.touch-top {
+  top: calc(14px + env(safe-area-inset-top, 0px));
+}
+
+@media (max-width: 700px) and (orientation: portrait) {
+  .touch-pedals {
+    bottom: calc(190px + env(safe-area-inset-bottom, 0px));
+  }
+  .touch-top {
+    top: calc(196px + env(safe-area-inset-top, 0px));
+  }
+}
+
+/* Bigger, easier to hit buttons on phones and tablets. */
+@media (pointer: coarse) {
+  .t-btn {
+    width: 74px;
+    height: 74px;
+    font-size: 14px;
+  }
+  .t-btn.small {
+    height: 44px;
+    padding: 0 15px;
+    font-size: 12px;
+  }
+  .touch-pedals {
+    gap: 14px;
   }
 }
 

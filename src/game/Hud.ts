@@ -216,7 +216,7 @@ export class Hud {
             <span><b>ESC / P</b> resume</span><span><b>C</b> camera</span><span><b>R</b> reset car</span>
           </div>
           <div class="pause-keys touch-pause-keys">
-            <span><b>PAUSE</b> resume</span><span><b>CAM</b> camera</span><span><b>RESET</b> car</span>
+            <span><b>PAUSE</b> resume</span><span><b>CAM</b> camera</span><span><b>RESET</b> car</span><span><b>AUTO GAS</b> on / off</span>
           </div>
         </div>
       </div>

@@ -47,6 +47,8 @@ import { OnlinePanel } from '../timetrial/TimeTrialOnline'
 import { getCachedWorldRecords } from '../timetrial/online'
 import type { TimeTrialFocus, TimeTrialScreen } from '../timetrial/TimeTrialScreen'
 import type { GameLaunch } from '../career/types'
+import { applyQualityToBody, isGraphicsQuality } from '../quality'
+import { showGraphicsSetup } from './GraphicsSetup'
 
 export type MenuScreen = 'home' | 'play' | 'garage' | 'profile' | 'statistics' | 'leaderboards' | 'settings'
 type SettingsTab = 'graphics' | 'audio' | 'controls' | 'camera' | 'driving'
@@ -734,8 +736,12 @@ export class MainMenu {
               <div class="mm-tab-panes">
                 <div class="mm-pane" id="mm-pane-graphics" role="tabpanel" aria-labelledby="mm-tab-graphics" data-pane="graphics">
                   <div class="mm-setting-row">
-                    <div class="mm-setting-copy"><div class="mm-setting-name">Effects quality</div><div class="mm-setting-desc">High adds dense rain, floodlight glow and sharper rendering. Low trims effects for weaker GPUs.</div></div>
-                    ${seg('graphics.fx', 'Effects quality', s.graphics.fx, [['high', 'HIGH'], ['low', 'LOW']])}
+                    <div class="mm-setting-copy"><div class="mm-setting-name">Graphics quality</div><div class="mm-setting-desc">Low is fastest: no shadows, no reflections and very low resolution. Medium and High add detail. Ultra is sharpest with full resolution and dense rain.</div></div>
+                    ${seg('graphics.fx', 'Graphics quality', s.graphics.fx, [['low', 'LOW'], ['medium', 'MEDIUM'], ['high', 'HIGH'], ['ultra', 'ULTRA']])}
+                  </div>
+                  <div class="mm-setting-row">
+                    <div class="mm-setting-copy"><div class="mm-setting-name">Graphics setup guide</div><div class="mm-setting-desc">Open the graphics popup again to compare the options and pick one.</div></div>
+                    <button type="button" class="mm-btn" id="mm-graphics-setup" data-open-graphics-setup>OPEN GRAPHICS SETUP</button>
                   </div>
                   <div class="mm-setting-row">
                     <div class="mm-setting-copy"><div class="mm-setting-name">Start time</div><div class="mm-setting-desc">Time of day when a drive begins. Auto uses each venue's signature hour.</div></div>
@@ -797,6 +803,10 @@ export class MainMenu {
                   <div class="mm-setting-row">
                     <div class="mm-setting-copy"><div class="mm-setting-name">Damage model</div><div class="mm-setting-desc">Arcade keeps damage cosmetic only. Simulation adds minor mechanical damage after significant hits. Realistic adds full mechanical damage, and impacts add up over a race. Applies to your car and all opponents in every mode.</div></div>
                     ${seg('driving.damageMode', 'Damage model', s.driving.damageMode, [['arcade', 'ARCADE'], ['simulation', 'SIMULATION'], ['realistic', 'REALISTIC']])}
+                  </div>
+                  <div class="mm-setting-row">
+                    <div class="mm-setting-copy"><div class="mm-setting-name">Auto gas (touch)</div><div class="mm-setting-desc">Touch controls hold the throttle for you, so one finger can steer while another presses nitro. You can also toggle it with the AUTO GAS button during a drive.</div></div>
+                    ${seg('driving.autoGas', 'Auto gas', s.driving.autoGas ? 'on' : 'off', [['on', 'ON'], ['off', 'OFF']])}
                   </div>
                   <p class="mm-pane-note">Driving settings apply the next time you start a drive.</p>
                 </div>
@@ -912,6 +922,18 @@ export class MainMenu {
         this.cue('click')
         this.setTab(name)
       }
+      return
+    }
+
+    if (target.closest('[data-open-graphics-setup]')) {
+      this.cue('click')
+      showGraphicsSetup({
+        initial: getSave().settings.graphics.fx,
+        onClose: () => {
+          applyQualityToBody(getSave().settings.graphics.fx)
+          this.refreshSettings()
+        },
+      })
       return
     }
 
@@ -1262,7 +1284,13 @@ export class MainMenu {
     const s = getSave().settings
     switch (path) {
       case 'graphics.fx':
-        if (raw === 'high' || raw === 'low') s.graphics.fx = raw
+        if (isGraphicsQuality(raw)) {
+          s.graphics.fx = raw
+          applyQualityToBody(raw)
+        }
+        break
+      case 'driving.autoGas':
+        if (raw === 'on' || raw === 'off') s.driving.autoGas = raw === 'on'
         break
       case 'graphics.startTime':
         if (raw === 'auto' || raw === 'day' || raw === 'sunset' || raw === 'night') s.graphics.startTime = raw
@@ -1350,6 +1378,8 @@ export class MainMenu {
         return s.driving.aiDifficulty
       case 'driving.damageMode':
         return s.driving.damageMode
+      case 'driving.autoGas':
+        return s.driving.autoGas ? 'on' : 'off'
       default:
         return ''
     }

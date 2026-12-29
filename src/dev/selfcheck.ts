@@ -103,7 +103,7 @@ resetSave()
       upgradesByVehicle: { 'apex-gp': { engine: 99, nitro: -2, bogus: 3 } },
     },
     stats: { laps: -5, bestLapMs: -1, topSpeedMph: 'fast', distanceM: Infinity },
-    settings: { camera: { mode: 'nope', fov: 999 }, graphics: { fx: 'ultra' }, controls: { preset: 7 } },
+    settings: { camera: { mode: 'nope', fov: 999 }, graphics: { fx: 'extreme' }, controls: { preset: 7 } },
     bestLaps: { [envIds[0]]: 500, [envIds[1]]: 50000, bogus: 30000 },
     history: 'not-an-array',
     career: 'junk',

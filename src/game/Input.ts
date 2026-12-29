@@ -6,6 +6,14 @@ type HoldAction = (typeof HOLD_ACTIONS)[number]
 export type InputAction = 'camera' | 'pause' | 'reset'
 export type InputBinding = HoldAction | InputAction
 
+/** Options for the on-screen touch controls. */
+export interface TouchControlOptions {
+  /** Start with auto gas on (touch players do not need a finger on GAS). */
+  autoThrottle?: boolean
+  /** Called when the player taps the AUTO GAS button. */
+  onAutoThrottleChange?: (on: boolean) => void
+}
+
 /** Default keyboard layout. Pass overrides to the Input constructor to remap. */
 export const DEFAULT_BINDINGS: Readonly<Record<InputBinding, readonly string[]>> = {
   throttle: ['KeyW', 'ArrowUp'],
@@ -37,6 +45,10 @@ export class Input {
   }
   private queued = new Set<InputAction>()
   private touchRoot: HTMLDivElement | null = null
+  /** Touch helper: hold the throttle without a finger on GAS. */
+  private autoThrottle = false
+  private autoThrottleButton: HTMLButtonElement | null = null
+  private onAutoThrottleChange?: (on: boolean) => void
 
   constructor(bindings: InputBindings = {}) {
     this.bindings = { ...DEFAULT_BINDINGS, ...bindings }
@@ -83,9 +95,28 @@ export class Input {
     if (document.hidden) this.clearHeld()
   }
 
-  /** Throttle input, 0..1 */
+  /** Turn auto gas on or off, e.g. from the touch AUTO button. */
+  setAutoThrottle(on: boolean, notify = false): void {
+    this.autoThrottle = on
+    const root = this.touchRoot
+    if (root) root.classList.toggle('auto-gas', on)
+    const btn = this.autoThrottleButton
+    if (btn) {
+      btn.classList.toggle('is-on', on)
+      btn.setAttribute('aria-pressed', String(on))
+    }
+    if (notify) this.onAutoThrottleChange?.(on)
+  }
+
+  get autoThrottleOn(): boolean {
+    return this.autoThrottle
+  }
+
+  /** Throttle input, 0..1. Auto gas holds it while the brake is up. */
   get throttle(): number {
-    return this.held('throttle') || this.touch.throttle ? 1 : 0
+    if (this.held('throttle') || this.touch.throttle) return 1
+    if (this.autoThrottle && !this.held('brake') && !this.touch.brake) return 1
+    return 0
   }
 
   /** Brake / reverse input, 0..1 */
@@ -117,7 +148,7 @@ export class Input {
   }
 
   /** Create on-screen buttons for touch devices. */
-  attachTouchControls(parent: HTMLElement): void {
+  attachTouchControls(parent: HTMLElement, options: TouchControlOptions = {}): void {
     if (this.touchRoot) return
     // Show touch controls only on a touch-first device (phone or tablet).
     // A touchscreen laptop with a mouse reports fine pointer and hover, so it
@@ -127,6 +158,7 @@ export class Input {
       window.matchMedia('(pointer: coarse) and (hover: none)').matches
     if (!isTouch) return
 
+    this.onAutoThrottleChange = options.onAutoThrottleChange
     document.body.classList.add('has-touch')
     const root = document.createElement('div')
     root.id = 'touch-ui'
@@ -135,6 +167,7 @@ export class Input {
         <button class="t-btn small" data-act="pause" aria-label="Pause">PAUSE</button>
         <button class="t-btn small" data-act="cam" aria-label="Change camera">CAM</button>
         <button class="t-btn small" data-act="reset" aria-label="Reset car">RESET</button>
+        <button class="t-btn small auto" data-act="auto" aria-label="Auto gas" aria-pressed="false">AUTO GAS</button>
       </div>
       <div class="touch-cluster touch-steer">
         <button class="t-btn" data-act="left" aria-label="Steer left">◀</button>
@@ -153,6 +186,7 @@ export class Input {
     `
     parent.appendChild(root)
     this.touchRoot = root
+    this.autoThrottleButton = root.querySelector<HTMLButtonElement>('[data-act="auto"]')
 
     root.querySelectorAll<HTMLButtonElement>('[data-act]').forEach((btn) => {
       const act = btn.dataset.act ?? ''
@@ -168,6 +202,8 @@ export class Input {
           this.touch[act] = true
         } else if (act === 'pause' || act === 'cam' || act === 'reset') {
           this.queued.add(act === 'cam' ? 'camera' : act)
+        } else if (act === 'auto') {
+          this.setAutoThrottle(!this.autoThrottle, true)
         }
       })
       const release = (): void => {
@@ -180,5 +216,21 @@ export class Input {
       if (!isHoldAction(act)) btn.addEventListener('pointerleave', release)
       btn.addEventListener('contextmenu', (e) => e.preventDefault())
     })
+
+    this.setAutoThrottle(options.autoThrottle === true)
+
+    // Stop the mobile browser from scrolling, zooming or opening menus while
+    // the player touches the car, the HUD or the touch buttons.
+    const inGame = (target: EventTarget | null): boolean =>
+      target instanceof Element && !!target.closest('#touch-ui, #hud, #game-canvas')
+    const stopTouchMove = (e: TouchEvent): void => {
+      if (e.cancelable && inGame(e.target)) e.preventDefault()
+    }
+    const stopGesture = (e: Event): void => {
+      if (inGame(e.target)) e.preventDefault()
+    }
+    document.addEventListener('touchmove', stopTouchMove, { passive: false })
+    document.addEventListener('gesturestart', stopGesture, { passive: false })
+    document.addEventListener('dblclick', stopGesture, { passive: false })
   }
 }

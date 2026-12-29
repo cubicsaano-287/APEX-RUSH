@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import type { EnvironmentConfig } from '../environments/types'
 import type { TunnelZone } from '../environments/tunnels'
 import type { ClimateFrame } from './types'
+import { qualityProfile } from '../quality'
 
 const RAIN_VERTEX = /* glsl */ `
   uniform float uTime;
@@ -138,8 +139,9 @@ export class RainSystem {
   /** Apply the current climate frame. dt = 0 freezes the streaks. */
   update(dt: number, camera: THREE.Camera, frame: ClimateFrame, env: EnvironmentConfig): void {
     const r = env.weather.rain
-    const low = frame.quality === 'low'
-    const wantDrawn = low ? Math.max(240, Math.round(this.total * 0.38)) : this.total
+    const rainScale = qualityProfile(frame.quality).rainScale
+    const low = rainScale < 0.5
+    const wantDrawn = Math.min(this.total, Math.max(160, Math.round(this.total * rainScale)))
     if (wantDrawn !== this.drawn) {
       this.drawn = wantDrawn
       this.mesh.geometry.setDrawRange(0, wantDrawn * 2)

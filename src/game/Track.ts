@@ -18,6 +18,7 @@ import {
   createSignTexture,
 } from './textures'
 import { clamp, seededRandom } from './utils'
+import { qualityProfile } from './quality'
 import type { ArchitectureMaterials, EnvironmentConfig, SceneryContext } from './environments/types'
 import { buildEnvironment } from './environments/EnvironmentBuilder'
 import { createSandTexture, createUrbanGroundTexture } from './environments/textures'
@@ -232,7 +233,7 @@ export class Track {
       const tm = this.env.materials
       this.lightMat.emissiveIntensity = tm.lampIntensity + lights * 6.0
       this.mats.glow.emissiveIntensity = tm.glowIntensity * (1 + lights * 0.9)
-      const flood = frame.quality === 'high' ? lights * 110 : 0
+      const flood = qualityProfile(frame.quality).lightPools ? lights * 110 : 0
       for (const light of this.floodLights) light.intensity = flood
       // Scenery lights that must follow daylight (city windows and neon signs).
       this.envApplyClimate(frame)

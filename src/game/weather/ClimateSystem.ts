@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import type { EnvironmentConfig } from '../environments/types'
 import { clamp } from '../utils'
+import { GRAPHICS_QUALITIES, qualityProfile } from '../quality'
 import type {
   ClimateDebugState,
   ClimateFrame,
@@ -28,7 +29,7 @@ export interface ClimateOverrides {
 
 const TIME_MODES: readonly TimeMode[] = ['auto', 'day', 'sunset', 'night']
 const WEATHER_MODES: readonly WeatherMode[] = ['clear', 'rain']
-const QUALITIES: readonly FxQuality[] = ['high', 'low']
+const QUALITIES: readonly FxQuality[] = GRAPHICS_QUALITIES
 
 /** Clock values for manual time presets. Night sits just before midnight. */
 const TIME_TARGETS: Record<Exclude<TimeMode, 'auto'>, number> = {
@@ -524,7 +525,7 @@ export class ClimateSystem {
 
   get drops(): number {
     const total = this.env.weather.rain.drops
-    return this.quality === 'low' ? Math.max(240, Math.round(total * 0.38)) : total
+    return Math.max(160, Math.round(total * qualityProfile(this.quality).rainScale))
   }
 
   getDebugState(): ClimateDebugState {

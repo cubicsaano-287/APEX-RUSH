@@ -34,10 +34,12 @@ import {
   bindingsForPreset,
   CAMERA_MODE_NAME,
   getSave,
+  persistSave,
   recordLap,
   recordSessionStart,
   STEER_SCALE,
 } from './menu/save'
+import { applyQualityToBody, isGraphicsQuality } from './quality'
 import { getEffectiveVehicleTuning, getSelectedVehicle, getVehicleLook } from './vehicles/garage'
 import { getVehicleDefinition } from './vehicles/definitions'
 import { buildCareerAIProfiles } from './career/ai'
@@ -199,7 +201,7 @@ export class Game {
         : options.climate
     this.climate = new ClimateSystem(this.environment, climateOverrides)
     this.climateFrame = this.climate.update(0)
-    this.world = new World(canvas, this.environment)
+    this.world = new World(canvas, this.environment, this.climate.quality)
     this.rain = new RainSystem(this.world.scene, this.environment)
     this.physics = new RAPIER.World({ x: 0, y: -9.81, z: 0 })
     this.physics.timestep = FIXED_DT
@@ -319,7 +321,14 @@ export class Game {
       }
     }
     this.input = new Input(bindingsForPreset(settings.controls.preset))
-    this.input.attachTouchControls(container)
+    this.input.attachTouchControls(container, {
+      autoThrottle: settings.driving.autoGas,
+      onAutoThrottleChange: (on) => {
+        const s = getSave().settings
+        s.driving.autoGas = on
+        persistSave()
+      },
+    })
 
     // Audio: the menu shares this manager so volume changes apply everywhere.
     this.audio = options.audio ?? new AudioManager()
@@ -336,6 +345,16 @@ export class Game {
     if (!this.career && !this.timeTrial) {
       new ClimatePanel(this.hud.pauseOverlay, this.climate, this.audio)
       new EnvironmentSwitcher(this.hud.pauseOverlay, this.environment)
+      // A graphics change from the pause menu applies live and is saved for the
+      // next drive too, so the menu setting and the race stay in step.
+      this.climate.subscribe(() => {
+        const g = getSave().settings.graphics
+        if (isGraphicsQuality(this.climate.quality) && g.fx !== this.climate.quality) {
+          g.fx = this.climate.quality
+          persistSave()
+          applyQualityToBody(this.climate.quality)
+        }
+      })
     }
     this.contacts = new RAPIER.EventQueue(true)
     recordSessionStart()
@@ -373,6 +392,42 @@ export class Game {
 
   private onResize = (): void => {
     this.world.resize()
+  }
+
+  // Dynamic resolution: watch the real frame rate and lower the render
+  // resolution when the device cannot hold a playable frame rate.
+  private perfTime = 0
+  private perfFrames = 0
+  private perfWarmup = 2.5
+  private perfScale = 1
+
+  private watchFrameRate(rawDt: number): void {
+    if (rawDt <= 0 || rawDt > 0.25) return
+    if (this.paused || document.hidden) {
+      this.perfTime = 0
+      this.perfFrames = 0
+      return
+    }
+    if (this.perfWarmup > 0) {
+      this.perfWarmup -= rawDt
+      return
+    }
+    this.perfTime += rawDt
+    this.perfFrames += 1
+    if (this.perfTime < 1.5) return
+    const fps = this.perfFrames / this.perfTime
+    this.perfTime = 0
+    this.perfFrames = 0
+    if (!this.climateFrame.quality) return
+    const profile = this.climateFrame.quality
+    if (profile === 'ultra') return
+    if (fps < 42 && this.perfScale > 0.55) {
+      this.perfScale = Math.max(0.55, this.perfScale - 0.15)
+      this.world.setRenderScale(this.perfScale)
+    } else if (fps > 57 && this.perfScale < 1) {
+      this.perfScale = Math.min(1, this.perfScale + 0.1)
+      this.world.setRenderScale(this.perfScale)
+    }
   }
 
   private onVisibility = (): void => {
@@ -443,8 +498,10 @@ export class Game {
   private frame = (now: number): void => {
     if (!this.running) return
     requestAnimationFrame(this.frame)
-    const dt = Math.min(Math.max((now - this.lastTime) / 1000, 0), 0.05)
+    const rawDt = (now - this.lastTime) / 1000
+    const dt = Math.min(Math.max(rawDt, 0), 0.05)
     this.lastTime = now
+    this.watchFrameRate(rawDt)
 
     this.handleGlobalInput()
     // Climate also animates while paused, so time/weather changes preview live.

@@ -2,7 +2,9 @@ import type * as THREE from 'three'
 
 export type TimeMode = 'auto' | 'day' | 'sunset' | 'night'
 export type WeatherMode = 'clear' | 'rain'
-export type FxQuality = 'high' | 'low'
+import type { GraphicsQuality } from '../quality'
+
+export type FxQuality = GraphicsQuality
 export type TimeOfDay = 'day' | 'sunset' | 'night'
 
 /** Fully resolved sky and lighting values for one instant of the climate. */

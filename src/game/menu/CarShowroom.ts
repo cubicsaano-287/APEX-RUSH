@@ -5,6 +5,8 @@ import { ensureImportedModelForVehicle, isImportedModelReady } from '../vehicle/
 import { getSelectedVehicleId, getVehicleLook } from '../vehicles/garage'
 import type { VehicleLook } from '../vehicles/types'
 import type { WheelStyleId } from '../vehicles/types'
+import { qualityProfile } from '../quality'
+import { getSave } from './save'
 
 export type ShowroomLayout = 'menu' | 'garage'
 
@@ -53,9 +55,10 @@ export class CarShowroom {
   constructor(canvas: HTMLCanvasElement, onModelLoading?: (loading: boolean) => void) {
     this.canvas = canvas
     this.onModelLoading = onModelLoading
+    const showroomQuality = qualityProfile(getSave().settings.graphics.fx)
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: true,
+      antialias: showroomQuality.antialias,
       alpha: true,
       powerPreference: 'high-performance',
     })
@@ -63,7 +66,7 @@ export class CarShowroom {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.08
-    this.renderer.shadowMap.enabled = true
+    this.renderer.shadowMap.enabled = showroomQuality.shadows
     this.renderer.shadowMap.type = THREE.PCFShadowMap
 
     this.scene = new THREE.Scene()
@@ -322,7 +325,8 @@ export class CarShowroom {
   private resize = (): void => {
     const w = Math.max(1, window.innerWidth)
     const h = Math.max(1, window.innerHeight)
-    const dpr = Math.min(window.devicePixelRatio || 1, w < 760 ? 1.5 : 1.75)
+    const profile = qualityProfile(getSave().settings.graphics.fx)
+    const dpr = Math.max(0.5, Math.min(window.devicePixelRatio || 1, profile.showroomDpr, w < 760 ? 1.5 : profile.showroomDpr))
     this.renderer.setPixelRatio(dpr)
     this.renderer.setSize(w, h, false)
     this.camera.aspect = w / h

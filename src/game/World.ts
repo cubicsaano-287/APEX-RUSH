@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import type { EnvironmentConfig } from './environments/types'
 import type { FxQuality, SkyMood } from './weather/types'
+import { QUALITY_PROFILES, qualityProfile, type QualityProfile } from './quality'
 
 const SKY_VERTEX = /* glsl */ `
   varying vec3 vDir;
@@ -107,18 +108,32 @@ export class World {
   private lastEnvSig = ''
   private lastEnvBuild = -1e9
   private quality: FxQuality = 'high'
+  private profile: QualityProfile = QUALITY_PROFILES.high
+  /** Dynamic resolution multiplier, 0.55..1. Lowered when the frame rate drops. */
+  private renderScale = 1
+  private skyWidth = 48
+  private skyHeight = 24
+  private lastW = 0
+  private lastH = 0
+  private lastRatio = -1
+  // Stable viewport for touch devices: mobile browser bars hide and show while
+  // you play. Ignoring small height-only changes stops the view from jumping.
+  private stableW = 0
+  private stableH = 0
   envMapBuilds = 0
 
-  constructor(canvas: HTMLCanvasElement, env: EnvironmentConfig) {
+  constructor(canvas: HTMLCanvasElement, env: EnvironmentConfig, quality: FxQuality = 'high') {
     this.env = env
     this.coarse =
       typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches
+    this.quality = quality
+    this.profile = qualityProfile(quality)
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: true,
+      antialias: this.profile.antialias,
       powerPreference: 'high-performance',
     })
-    this.renderer.shadowMap.enabled = true
+    this.renderer.shadowMap.enabled = this.profile.shadows
     // PCFShadowMap is the supported filter in current three.js (PCFSoft was removed).
     this.renderer.shadowMap.type = THREE.PCFShadowMap
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
@@ -140,8 +155,8 @@ export class World {
     this.scene.add(this.hemi)
 
     this.sun = new THREE.DirectionalLight(new THREE.Color(env.lighting.sunColor), env.lighting.sunIntensity)
-    this.sun.castShadow = true
-    const mapSize = this.coarse ? 1024 : 2048
+    this.sun.castShadow = this.profile.shadows
+    const mapSize = this.profile.shadowMapSize
     this.sun.shadow.mapSize.set(mapSize, mapSize)
     const cam = this.sun.shadow.camera
     cam.left = -78
@@ -182,7 +197,9 @@ export class World {
       depthWrite: false,
       fog: false,
     })
-    this.sky = new THREE.Mesh(new THREE.SphereGeometry(1900, 48, 24), skyMat)
+    this.skyWidth = this.profile.skySegments[0]
+    this.skyHeight = this.profile.skySegments[1]
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(1900, this.skyWidth, this.skyHeight), skyMat)
     this.sky.frustumCulled = false
     this.sky.renderOrder = -10
     this.scene.add(this.sky)
@@ -226,15 +243,27 @@ export class World {
 
     // Rebuild the reflection map only when the sky mood really changes, and
     // never more than about twice per second, so transitions stay smooth.
+    // Low and medium skip reflections completely: no per-change render pass.
+    if (!this.profile.envMap) return
     const sig = `${mood.top}|${mood.horizon}|${mood.bottom}|${mood.sunColor}|${mood.haze}|${mood.envBottom}|${mood.envGround}|${Math.round(mood.stars * 10)}|${Math.round(mood.night * 10)}`
     if (sig !== this.lastEnvSig) {
       const now = performance.now()
-      if (forceEnvironment || now - this.lastEnvBuild > 520) {
+      const minGap = this.profile.id === 'high' ? 520 : 900
+      if (forceEnvironment || now - this.lastEnvBuild > minGap) {
         this.lastEnvSig = sig
         this.lastEnvBuild = now
         this.replaceEnvironment(mood)
       }
     }
+  }
+
+  private clearEnvironment(): void {
+    if (this.envTarget) {
+      this.envTarget.dispose()
+      this.envTarget = null
+    }
+    this.scene.environment = null
+    this.lastEnvSig = ''
   }
 
   private setSkyColor(name: string, hex: number): void {
@@ -326,19 +355,61 @@ export class World {
     return target
   }
 
-  /** Lower the render resolution cap on low effect quality or touch devices. */
+  /** Apply a graphics tier at runtime: shadows, reflections, sky detail and resolution. */
   setQuality(quality: FxQuality): void {
     if (this.quality === quality) return
     this.quality = quality
+    const p = qualityProfile(quality)
+    this.profile = p
+    this.renderer.shadowMap.enabled = p.shadows
+    this.sun.castShadow = p.shadows
+    if (this.sun.shadow.mapSize.x !== p.shadowMapSize) {
+      this.sun.shadow.mapSize.set(p.shadowMapSize, p.shadowMapSize)
+      this.sun.shadow.map?.dispose()
+      this.sun.shadow.map = null
+    }
+    const [sw, sh] = p.skySegments
+    if (sw !== this.skyWidth || sh !== this.skyHeight) {
+      this.skyWidth = sw
+      this.skyHeight = sh
+      this.sky.geometry.dispose()
+      this.sky.geometry = new THREE.SphereGeometry(1900, sw, sh)
+    }
+    if (!p.envMap) this.clearEnvironment()
+    if (p.id === 'ultra') this.renderScale = 1
     this.resize()
+  }
+
+  /** Lower or raise the render resolution for dynamic resolution scaling. */
+  setRenderScale(scale: number): void {
+    const next = Math.max(0.55, Math.min(1, Math.round(scale * 100) / 100))
+    if (Math.abs(next - this.renderScale) < 0.01) return
+    this.renderScale = next
+    this.resize()
+  }
+
+  get renderPixelRatio(): number {
+    return this.lastRatio
   }
 
   resize(): void {
     // A zero-sized window (minimised, hidden iframe) would make the aspect NaN.
-    const w = Math.max(1, window.innerWidth)
-    const h = Math.max(1, window.innerHeight)
-    const cap = this.quality === 'low' ? 1 : this.coarse ? 1.6 : 2
-    const ratio = Math.min(window.devicePixelRatio || 1, cap)
+    let w = Math.max(1, window.innerWidth)
+    let h = Math.max(1, window.innerHeight)
+    if (this.coarse) {
+      if (this.stableW > 0 && w === this.stableW && Math.abs(h - this.stableH) < 140) {
+        h = this.stableH
+      } else {
+        this.stableW = w
+        this.stableH = h
+      }
+    }
+    const cap = this.profile.dprCap
+    const ratio = Math.max(0.5, Math.min(window.devicePixelRatio || 1, cap) * this.renderScale)
+    if (w === this.lastW && h === this.lastH && Math.abs(ratio - this.lastRatio) < 0.005) return
+    this.lastW = w
+    this.lastH = h
+    this.lastRatio = ratio
     this.renderer.setPixelRatio(ratio)
     this.renderer.setSize(w, h, false)
     this.camera.aspect = w / h
