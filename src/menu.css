@@ -4477,6 +4477,284 @@
   }
 }
 
+/* Phone layout fixes: keep every screen inside the viewport. */
+@media (max-width: 760px), (max-aspect-ratio: 1/1) {
+  /* Leaderboard venue tabs wrap into rows; no hidden sideways scroll. */
+  .mm-lb-tabs {
+    flex-wrap: wrap;
+    overflow: visible;
+    gap: 6px;
+  }
+  .mm-lb-tab {
+    flex: 1 1 calc(33.333% - 4px);
+    min-width: 0;
+    padding: 8px 6px;
+    gap: 5px;
+    font-size: 11px;
+    letter-spacing: 0.06em;
+  }
+  .mm-lb-tab::before {
+    width: 6px;
+    height: 6px;
+  }
+  .mm-lb-head,
+  .mm-lb-row {
+    grid-template-columns: 22px minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 8px;
+    padding: 10px 10px;
+  }
+  .mm-lb-head {
+    align-items: center;
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+  .mm-lb-rank,
+  .mm-lb-time {
+    padding-top: 2px;
+  }
+  .mm-lb-env strong {
+    font-size: 12.5px;
+  }
+  .mm-lb-env em {
+    font-size: 10px;
+    line-height: 1.35;
+    white-space: normal;
+  }
+  .mm-lb-bench {
+    gap: 4px;
+    margin-top: 3px;
+  }
+  .mm-lb-bench .bench-chip {
+    padding: 1px 5px;
+    gap: 3px;
+    font-size: 8.5px;
+    letter-spacing: 0.05em;
+  }
+  .mm-lb-time {
+    font-size: 15px;
+  }
+
+  /* Settings: all five tabs fit on one row. */
+  .mm-tabs {
+    overflow: visible;
+    padding: 0 2px;
+  }
+  .mm-tab {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 12px 2px 11px;
+    font-size: 9.5px;
+    letter-spacing: 0.03em;
+  }
+  .mm-tab::after {
+    left: 4px;
+    right: 4px;
+  }
+
+  /* Play mode cards stay inside the screen. */
+  .mm-play-grid {
+    min-width: 0;
+  }
+  .mm-mode {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  /* Garage: pick the car at the top (one row you swipe), then the 3D stage,
+     then the details. The back button and car list are no longer at the end. */
+  .mm-garage .mm-garage-inner {
+    gap: 10px;
+  }
+  .mm-garage .mm-garage-browser {
+    order: 0;
+    padding: 10px 12px 10px;
+  }
+  .mm-garage .mm-garage-gap {
+    order: 1;
+    height: 28vh;
+    min-height: 160px;
+  }
+  .mm-garage-detail {
+    order: 2;
+  }
+  .mm-garage-title-row {
+    margin-top: 6px;
+  }
+  .mm-vehicle-list {
+    display: flex;
+    flex-direction: row;
+    gap: 8px;
+    margin-top: 6px;
+    padding: 2px 2px 4px;
+    max-height: none;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .mm-vehicle-list::-webkit-scrollbar {
+    display: none;
+  }
+  .mm-vehicle-card {
+    flex: 0 0 172px;
+    min-height: 48px;
+    scroll-snap-align: start;
+  }
+  .mm-filters {
+    flex-wrap: wrap;
+    gap: 3px;
+    margin-top: 6px;
+  }
+  .mm-filter {
+    padding: 6px 8px;
+    font-size: 10px;
+    letter-spacing: 0.06em;
+  }
+  .mm-garage-browser .mm-back {
+    padding: 6px 10px;
+  }
+}
+
+/* Short landscape screens (a phone on its side): denser menus so items fit. */
+@media (max-height: 460px) and (min-width: 761px) {
+  .mm-screen {
+    padding-top: 58px;
+    padding-bottom: 14px;
+  }
+  .mm-home-inner {
+    justify-content: flex-start;
+  }
+  .mm-item {
+    padding-top: 5px;
+    padding-bottom: 5px;
+  }
+  .mm-item-label {
+    font-size: 17px;
+  }
+  .mm-primary .mm-item-label {
+    font-size: 21px;
+  }
+  .mm-item-sub {
+    display: none;
+  }
+  .mm-footnote {
+    display: none;
+  }
+  .mm-screen-head {
+    margin-bottom: 8px;
+    gap: 10px;
+  }
+  .mm-title {
+    font-size: 28px;
+  }
+  .mm-sub {
+    font-size: 11px;
+  }
+  .mm-mode {
+    min-height: 0;
+    gap: 5px;
+    padding: 11px 13px 10px;
+  }
+  .mm-mode-name {
+    font-size: 19px;
+  }
+  .mm-mode-desc {
+    font-size: 10.5px;
+    line-height: 1.35;
+  }
+  .mm-mode-state {
+    margin-top: 2px;
+    padding-top: 6px;
+  }
+  .mm-badge {
+    padding: 3px 7px;
+    font-size: 9px;
+  }
+  .mm-garage {
+    padding-top: 60px;
+  }
+  .mm-garage .mm-garage-inner {
+    grid-template-columns: minmax(230px, 268px) minmax(12px, 1fr) minmax(236px, 272px);
+    gap: 8px;
+  }
+  .mm-garage-browser {
+    padding: 8px 9px 8px;
+  }
+  .mm-garage-title-row {
+    margin-top: 6px;
+  }
+  .mm-filters {
+    gap: 3px;
+    margin-top: 5px;
+  }
+  .mm-filter {
+    gap: 4px;
+    padding: 5px 7px;
+    font-size: 9.5px;
+    letter-spacing: 0.02em;
+  }
+  .mm-filter-count {
+    font-size: 9px;
+  }
+  .mm-vehicle-list {
+    margin-top: 6px;
+    max-height: calc(100vh - 200px);
+  }
+  .mm-garage-detail {
+    max-height: calc(100vh - 76px);
+  }
+  .mm-detail-tab {
+    padding: 8px 4px 7px;
+    font-size: 10px;
+    letter-spacing: 0.06em;
+  }
+  .mm-detail-pane {
+    padding: 9px 11px 10px;
+  }
+  .mm-tabs {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .mm-tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .mm-tab {
+    padding: 10px 8px 9px;
+    font-size: 10px;
+    letter-spacing: 0.06em;
+  }
+  .mm-tab-panes {
+    padding: 2px 12px 12px;
+  }
+  .mm-setting-row {
+    gap: 7px;
+    padding: 9px 0;
+  }
+  .mm-setting-name {
+    font-size: 12px;
+  }
+  .mm-setting-desc {
+    font-size: 10.5px;
+    line-height: 1.35;
+  }
+  .mm-lb-tab {
+    padding: 7px 10px;
+    font-size: 10.5px;
+  }
+  .mm-lb-head,
+  .mm-lb-row {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  .mm-lb-bench .bench-chip {
+    padding: 1px 5px;
+    font-size: 8.5px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .mm-root *,
   .mm-root *::before,
@@ -4533,4 +4811,12 @@
 
 .mm-showroom-loading[hidden] {
   display: none;
+}
+
+/* Phone garage: keep the 3D stage compact so the details sit closer. */
+@media (max-width: 760px), (max-aspect-ratio: 1/1) {
+  .mm-garage .mm-garage-gap {
+    height: 24vh;
+    min-height: 205px;
+  }
 }

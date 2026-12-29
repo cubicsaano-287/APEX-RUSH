@@ -1674,6 +1674,172 @@ body.tt-open {
   margin-top: 12px;
 }
 
+/* ---- phone layout: compact Time Trial HUD and denser screens */
+
+@media (max-width: 760px), (max-height: 520px), (pointer: coarse) and (max-width: 1024px) {
+  /* The time panels replace the race position and nitro stack on phones. */
+  #hud.tt-mode #hud-left {
+    display: none;
+  }
+  #tt-hud {
+    top: calc(46px + env(safe-area-inset-top, 0px));
+    left: 8px;
+    width: min(214px, calc(100vw - 190px));
+    gap: 6px;
+  }
+  .tt-hud-panel {
+    padding: 8px 10px 9px;
+    border-radius: 12px;
+  }
+  .tt-hud-kicker,
+  .tt-hud-lap {
+    font-size: 9.5px;
+    letter-spacing: 0.14em;
+  }
+  .tt-hud-session {
+    margin-top: 1px;
+    font-size: 9.5px;
+    letter-spacing: 0.03em;
+  }
+  .tt-hud-current-row {
+    margin-top: 1px;
+    gap: 6px;
+  }
+  .tt-hud-label {
+    font-size: 9px;
+    letter-spacing: 0.1em;
+  }
+  .tt-hud-current {
+    font-size: 20px;
+  }
+  .tt-hud-times {
+    gap: 4px;
+    margin-top: 5px;
+    padding-top: 5px;
+  }
+  .tt-hud-times div {
+    gap: 1px;
+  }
+  .tt-hud-times span {
+    font-size: 8.5px;
+    letter-spacing: 0.08em;
+  }
+  .tt-hud-times b {
+    font-size: 9.5px;
+  }
+  .tt-hud-delta-row {
+    gap: 5px;
+    margin-top: 5px;
+    padding-top: 5px;
+  }
+  .tt-hud-delta-row .tt-delta {
+    font-size: 12px;
+  }
+  .tt-ghost-chip {
+    padding: 2px 5px;
+    font-size: 8.5px;
+    letter-spacing: 0.06em;
+  }
+  .tt-hud-sec-head {
+    gap: 6px;
+    margin-bottom: 4px;
+  }
+  .tt-hud-sec-head span,
+  .tt-hud-sec-head b {
+    font-size: 9px;
+    letter-spacing: 0.1em;
+  }
+  .tt-hud-sec-grid {
+    gap: 4px;
+  }
+  .tt-hud-sec {
+    gap: 1px;
+    padding: 4px 5px;
+    border-radius: 6px;
+  }
+  .tt-hud-sec-top {
+    min-height: 10px;
+  }
+  .tt-hud-sec-top span,
+  .tt-sec-delta,
+  .tt-sec-time {
+    font-size: 9px;
+  }
+  .tt-sec-pb {
+    display: none;
+  }
+  .tt-hud-invalid {
+    margin-top: 5px;
+    padding: 4px 6px;
+    font-size: 9px;
+  }
+  .tt-hud-flash {
+    padding: 6px 10px;
+    border-radius: 10px;
+    font-size: 9px;
+    letter-spacing: 0.08em;
+    white-space: normal;
+  }
+}
+
+/* Short landscape screens: compact headers and intros so content shows sooner. */
+@media (max-height: 520px) {
+  .tt-top {
+    padding: 7px 14px;
+  }
+  .tt-brand-mark {
+    height: 22px;
+  }
+  .tt-brand-mark i:nth-child(1) { height: 11px; }
+  .tt-brand-mark i:nth-child(2) { height: 16px; }
+  .tt-brand-mark i:nth-child(3) { height: 22px; }
+  .tt-wordmark {
+    font-size: 18px;
+  }
+  .tt-brand-sub {
+    display: none;
+  }
+  .tt-close {
+    padding: 7px 11px;
+    font-size: 10px;
+  }
+  .tt-scroll {
+    padding: 10px 14px 22px;
+  }
+  .tt-inner {
+    gap: 12px;
+  }
+  .tt-eyebrow {
+    margin-bottom: 3px;
+    font-size: 9px;
+  }
+  .tt-title {
+    font-size: 24px;
+  }
+  .tt-lede {
+    display: none;
+  }
+  .tt-circuit-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .tt-panel {
+    padding: 12px 14px 14px;
+  }
+  .tt-section-head {
+    margin-bottom: 8px;
+  }
+  .tt-section-title {
+    font-size: 16px;
+  }
+}
+
+@media (max-height: 520px) and (max-width: 680px) {
+  .tt-circuit-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 /* ---- responsive */
 
 @media (max-width: 1080px) {
@@ -1696,7 +1862,10 @@ body.tt-open {
     padding: 20px 18px 36px;
   }
   .tt-columns {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tt-columns > * {
+    min-width: 0;
   }
   .tt-res-grid {
     grid-template-columns: 1fr;
@@ -1759,5 +1928,80 @@ body.tt-open {
   .tt-root,
   .tt-hud-sec.is-flash {
     animation: none;
+  }
+}
+
+/* Phone polish: tighter Time Trial setup screen, wrapped vehicle cards. */
+@media (max-width: 760px), (max-height: 520px), (pointer: coarse) and (max-width: 1024px) {
+  #tt-hud {
+    width: min(214px, calc(100vw - 190px));
+  }
+  .tt-hud-current {
+    font-size: 20px;
+  }
+}
+
+@media (max-width: 680px) {
+  .tt-top {
+    gap: 8px;
+    padding: 10px 12px;
+  }
+  .tt-wordmark {
+    font-size: 18px;
+  }
+  .tt-brand-tag {
+    padding: 2px 6px;
+    font-size: 9px;
+    letter-spacing: 0.14em;
+  }
+  .tt-close {
+    padding: 8px 10px;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    white-space: nowrap;
+  }
+  .tt-scroll {
+    padding: 14px 12px 28px;
+  }
+  .tt-inner {
+    gap: 14px;
+  }
+  .tt-title {
+    font-size: 32px;
+  }
+  .tt-lede {
+    margin-top: 6px;
+    font-size: 12px;
+  }
+  .tt-panel {
+    padding: 14px 12px 16px;
+  }
+  .tt-vehicle-btn {
+    width: 100%;
+    min-width: 0;
+    gap: 8px;
+    padding: 9px 10px;
+  }
+  .tt-vehicle-status {
+    max-width: 62px;
+    font-size: 10px;
+  }
+  .tt-vehicle-foot {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .tt-start-actions {
+    width: 100%;
+  }
+  .tt-start-actions .tt-btn {
+    flex: 1 1 auto;
+  }
+  .tt-start-meta {
+    gap: 5px 10px;
+    font-size: 10px;
+  }
+  .tt-setting-head {
+    flex-wrap: wrap;
+    gap: 2px 10px;
   }
 }

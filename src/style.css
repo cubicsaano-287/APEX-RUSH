@@ -1524,6 +1524,210 @@ body[data-quality='low'] .pause-card {
   }
 }
 
+/* ------------------------------------------------ phone layout (compact) */
+
+/* Touch buttons sit in a thin strip at the very top. HUD panels start below
+   it, so nothing overlaps the HUD or the race view. */
+@media (max-width: 760px), (max-height: 520px), (pointer: coarse) and (max-width: 1024px) {
+  .touch-top {
+    top: calc(6px + env(safe-area-inset-top, 0px));
+    left: 50%;
+    transform: translateX(-50%);
+    gap: 6px;
+    max-width: calc(100vw - 12px);
+  }
+  .touch-top .t-btn.small {
+    height: 32px;
+    padding: 0 11px;
+    font-size: 10px;
+    letter-spacing: 0.08em;
+  }
+  .touch-steer {
+    left: 8px;
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  }
+  .touch-pedals {
+    right: calc(122px + 20px);
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+    gap: 10px;
+  }
+
+  /* Top-left: lap/time, position and nitro. Damage shows only when hurt. */
+  #hud-left {
+    top: calc(46px + env(safe-area-inset-top, 0px));
+    left: 8px;
+    gap: 5px;
+  }
+  #hud .label {
+    font-size: 9.5px;
+    letter-spacing: 0.14em;
+  }
+  #hud-lap {
+    min-width: 132px;
+    padding: 7px 10px 8px;
+    border-radius: 12px;
+  }
+  .lap-row {
+    gap: 10px;
+    margin-bottom: 5px;
+    padding-bottom: 4px;
+  }
+  .lap-num {
+    font-size: 21px;
+  }
+  .lap-race-type {
+    margin: -2px 0 5px;
+    font-size: 9px;
+  }
+  .time-main {
+    font-size: 15px;
+  }
+  .time-row {
+    gap: 10px;
+  }
+  .time-row.sub {
+    margin-top: 1px;
+  }
+  .time-row.sub span:last-child {
+    font-size: 10.5px;
+  }
+  #hud-status {
+    min-width: 132px;
+    padding: 6px 10px 7px;
+    border-radius: 12px;
+  }
+  .status-row {
+    gap: 9px;
+  }
+  #pos-num {
+    font-size: 17px;
+  }
+  #pos-total {
+    font-size: 11px;
+  }
+  .nitro-block {
+    padding-left: 9px;
+  }
+  .nitro-head {
+    gap: 5px;
+    margin-bottom: 4px;
+  }
+  #nitro-state {
+    margin-left: 3px;
+    font-size: 9px;
+    letter-spacing: 0.08em;
+  }
+  .nitro-pct {
+    font-size: 9.5px;
+  }
+  .nitro-bar {
+    height: 6px;
+  }
+  #hud-damage {
+    display: none;
+    min-width: 132px;
+    padding: 6px 10px 7px;
+    border-radius: 12px;
+  }
+  #hud-damage:not([data-state='ok']) {
+    display: block;
+  }
+  .dmg-row {
+    grid-template-columns: 58px 1fr 26px;
+    gap: 5px;
+  }
+  .dmg-name,
+  .dmg-val {
+    font-size: 8px;
+  }
+
+  /* Top-right: just the minimap. */
+  #hud-map {
+    top: calc(46px + env(safe-area-inset-top, 0px));
+    right: 8px;
+    padding: 4px;
+    border-radius: 12px;
+    gap: 0;
+  }
+  #minimap {
+    width: 74px;
+    height: 74px;
+  }
+  #cam-chip,
+  #env-chip,
+  #climate-chip {
+    display: none;
+  }
+
+  /* Bottom-right: small tach and speed dial. */
+  #hud-speed-cluster {
+    right: 8px;
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+    width: 122px;
+    gap: 5px;
+  }
+  #hud-tach {
+    padding: 5px 8px 6px;
+    border-radius: 10px;
+  }
+  #hud-tach .label {
+    font-size: 9px;
+    letter-spacing: 0.1em;
+  }
+  .rpm-value {
+    font-size: 11px;
+  }
+  .tach-bar {
+    height: 5px;
+    margin-top: 3px;
+  }
+  #hud-speedo {
+    border-radius: 14px;
+  }
+  .gauge-label {
+    display: none;
+  }
+  .speedo-readout {
+    top: 55%;
+  }
+  #speed-value {
+    font-size: 23px;
+  }
+  .speed-unit {
+    margin-top: 1px;
+    font-size: 8px;
+    letter-spacing: 0.2em;
+  }
+  .speedo-gear {
+    bottom: 2%;
+    gap: 5px;
+  }
+  .gear-label {
+    font-size: 8px;
+    letter-spacing: 0.14em;
+  }
+  #gear-value {
+    min-width: 12px;
+    font-size: 13px;
+  }
+  #countdown {
+    font-size: clamp(64px, 22vw, 120px);
+  }
+}
+
+/* Portrait phones: pedals sit above the speed dial, not over the car. */
+@media (max-width: 700px) and (orientation: portrait) {
+  .touch-pedals {
+    right: 8px;
+    bottom: calc(172px + env(safe-area-inset-bottom, 0px));
+  }
+  .touch-top {
+    top: calc(6px + env(safe-area-inset-top, 0px));
+    left: 50%;
+    transform: translateX(-50%);
+  }
+}
+
 /* ---------------------------------------------------- benchmark targets */
 
 .bench-bronze {
@@ -1827,4 +2031,42 @@ body[data-quality='low'] .pause-card {
   font-size: 15px;
   line-height: 1.5;
   text-align: center;
+}
+
+/* Phone touch layout: keep these after the safe-area rules above. */
+@media (max-width: 760px), (max-height: 520px), (pointer: coarse) and (max-width: 1024px) {
+  .touch-top {
+    top: calc(6px + env(safe-area-inset-top, 0px));
+    left: 50%;
+    transform: translateX(-50%);
+  }
+  .touch-steer {
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  }
+  .touch-pedals {
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (max-width: 700px) and (orientation: portrait) {
+  .touch-pedals {
+    bottom: calc(172px + env(safe-area-inset-bottom, 0px));
+  }
+  .touch-top {
+    top: calc(6px + env(safe-area-inset-top, 0px));
+    left: 50%;
+    transform: translateX(-50%);
+  }
+}
+
+/* Touch strip buttons stay on one line. */
+.touch-top .t-btn.small {
+  white-space: nowrap;
+}
+
+/* While paused, hide the driving buttons so they do not sit on the pause card.
+   The top strip (PAUSE, CAM, RESET, AUTO GAS) stays usable. */
+#hud:has(#hud-pause:not(.hidden)) ~ #touch-ui .touch-steer,
+#hud:has(#hud-pause:not(.hidden)) ~ #touch-ui .touch-pedals {
+  display: none;
 }
