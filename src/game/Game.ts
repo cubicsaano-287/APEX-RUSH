@@ -40,6 +40,7 @@ import {
   STEER_SCALE,
 } from './menu/save'
 import { applyQualityToBody, isGraphicsQuality } from './quality'
+import { getAiGhost } from './timetrial/aiGhost'
 import { getEffectiveVehicleTuning, getSelectedVehicle, getVehicleLook } from './vehicles/garage'
 import { getVehicleDefinition } from './vehicles/definitions'
 import { buildCareerAIProfiles } from './career/ai'
@@ -311,6 +312,10 @@ export class Game {
         const cached = getCachedGhost(rival.recordId)
         if (cached) this.applyRivalGhost(rival, cached)
         else this.loadRivalGhost(rival)
+      } else if (tt.aiGhost && tt.ghostEnabled) {
+        // No online rival: race the APEX AI benchmark WR ghost.
+        const ai = getAiGhost(tt.circuitId)
+        if (ai) this.applyRivalGhost(ai.rival(selectedVehicle.id, selectedVehicle.name), ai.lap)
       }
     }
     if (settings.controls.preset === 'arrows') {
@@ -638,7 +643,14 @@ export class Game {
         sectorBestMs: tt ? tt.currentReference.sectorBestMs : [null, null, null],
         ghostState,
         deltaLabel: tt ? tt.deltaLabel : 'GAP TO PB',
-        ghostLabel: ghostState === 'on' ? (rivalGhostActive ? 'RIVAL GHOST' : 'GHOST ON') : undefined,
+        ghostLabel:
+          ghostState === 'on'
+            ? rivalGhostActive
+              ? this.ttRival?.playerName === 'APEX AI'
+                ? 'APEX AI GHOST'
+                : 'RIVAL GHOST'
+              : 'GHOST ON'
+            : undefined,
         invalidText: tt ? tt.invalidText : '',
       })
     }

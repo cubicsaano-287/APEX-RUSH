@@ -13,7 +13,7 @@ import {
   getCircuitPreview,
   type CircuitDefinition,
 } from './circuits'
-import { benchmarkResultHtml, getBenchmarkLevels } from './benchmarks'
+import { benchmarkResultHtml, getBenchmarkLevels, getBenchmarkWrMs } from './benchmarks'
 import {
   getCircuitBest,
   getTimeTrialRecord,
@@ -245,6 +245,8 @@ export class TimeTrialScreen {
       if (Number.isFinite(laps)) patch = { laps: Math.round(laps) }
     } else if (key === 'ghost') {
       patch = { ghost: value === '1' }
+    } else if (key === 'aiGhost') {
+      patch = { aiGhost: value === '1' }
     } else if (key === 'difficulty') {
       if ((DIFFICULTY_ORDER as readonly string[]).includes(value)) patch = { difficulty: value as TimeTrialDifficulty }
     } else if (key === 'camera') {
@@ -319,8 +321,25 @@ export class TimeTrialScreen {
     if (rival) {
       return `Rival ghost: ${rival.playerName} (${formatLapMs(rival.lapMs)}, ${rival.vehicleName}). It replaces your PB ghost for this session, and the live gap is measured to it.`
     }
+    const aiMs = settings.aiGhost ? getBenchmarkWrMs(circuit.id) : null
+    if (aiMs !== null) {
+      return `APEX AI ghost: benchmark WR lap ${formatLapMs(aiMs)}. It replaces your PB ghost for this session, and the live gap is measured to it.`
+    }
     if (record?.ghost) return 'Your personal-best ghost is ready to race. It is visual only and cannot collide with you.'
     return 'No personal-best ghost yet for this circuit and car. Set a valid lap to record one, or challenge a rival below.'
+  }
+
+  /** Note under the APEX AI ghost setting for the selected circuit. */
+  private aiGhostNoteText(): string {
+    const settings = getTimeTrialSettings()
+    const circuit = this.selectedCircuit()
+    const wr = getBenchmarkWrMs(circuit.id)
+    const t = wr !== null ? formatLapMs(wr) : '—'
+    const rival = getRivalSelection(circuit.id)
+    if (rival) return `A rival ghost is selected for this circuit, so it is the ghost and pace reference. APEX AI target: ${t}.`
+    if (!settings.ghost) return `APEX AI ghost is hidden while ghost car is off. Target lap: ${t}.`
+    if (!settings.aiGhost) return `APEX AI ghost is off. Turn it on to race the benchmark WR lap (${t}) on this circuit.`
+    return `Race the APEX AI benchmark WR lap (${t}) on this circuit. It replaces your PB ghost and the live gap is measured to it. Turn it off to use your PB ghost.`
   }
 
   /** Update the rival chips and note after a rival is chosen or cleared. */
@@ -330,12 +349,17 @@ export class TimeTrialScreen {
     const rival = settings.ghost ? getRivalSelection(circuit.id) : null
     const meta = this.root.querySelector<HTMLElement>('#tt-rival-meta')
     if (meta) {
+      const aiMs = !rival && settings.aiGhost ? getBenchmarkWrMs(circuit.id) : null
       meta.textContent = rival
         ? `RIVAL GHOST · ${rival.playerName.toUpperCase()} · ${formatLapMs(rival.lapMs)}`
-        : 'NO RIVAL GHOST'
+        : aiMs !== null
+          ? `APEX AI GHOST · ${formatLapMs(aiMs)}`
+          : 'NO RIVAL GHOST'
     }
     const note = this.root.querySelector<HTMLElement>('#tt-ghost-note')
     if (note) note.textContent = this.ghostNoteText()
+    const aiNote = this.root.querySelector<HTMLElement>('#tt-ai-note')
+    if (aiNote) aiNote.textContent = this.aiGhostNoteText()
   }
 
   /** Update world-record lines from the latest leaderboard answers. */
@@ -558,6 +582,7 @@ export class TimeTrialScreen {
                 <div class="tt-settings">
                   ${this.settingGroup('SESSION LENGTH', 'laps', String(settings.laps), LAP_OPTIONS, lapsNote)}
                   ${this.settingGroup('GHOST CAR', 'ghost', settings.ghost ? '1' : '0', [['1', 'ON'], ['0', 'OFF']], ghostNote, 'tt-ghost-note')}
+                  ${this.settingGroup('APEX AI GHOST', 'aiGhost', settings.aiGhost ? '1' : '0', [['1', 'ON'], ['0', 'OFF']], this.aiGhostNoteText(), 'tt-ai-note')}
                   ${this.settingGroup(
                     'DRIVING DIFFICULTY',
                     'difficulty',
@@ -586,7 +611,7 @@ export class TimeTrialScreen {
                     <span>PB <b data-start-pb>${pbText}</b></span>
                     <span>WR <b id="tt-start-wr">${startWr ? formatLapMs(startWr.lapMs) : startBenchWr ? formatLapMs(startBenchWr.timeMs) : '—'}</b></span>
                     <span id="tt-start-bench">${startBenchLine}</span>
-                    <span id="tt-rival-meta">${rival ? `RIVAL GHOST · ${esc(rival.playerName.toUpperCase())} · ${formatLapMs(rival.lapMs)}` : 'NO RIVAL GHOST'}</span>
+                    <span id="tt-rival-meta">${rival ? `RIVAL GHOST · ${esc(rival.playerName.toUpperCase())} · ${formatLapMs(rival.lapMs)}` : settings.ghost && settings.aiGhost && getBenchmarkWrMs(circuit.id) !== null ? `APEX AI GHOST · ${formatLapMs(getBenchmarkWrMs(circuit.id))}` : 'NO RIVAL GHOST'}</span>
                     <span>${esc(DIFFICULTY_LABELS[settings.difficulty])}</span>
                     <span>${esc(CAMERA_OPTIONS.find(([v]) => v === settings.camera)?.[1] ?? settings.camera)}</span>
                     <span>${esc(settings.timeMode.toUpperCase())} · ${esc(settings.weatherMode.toUpperCase())}</span>

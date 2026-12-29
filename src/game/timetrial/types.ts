@@ -36,6 +36,8 @@ export interface TimeTrialSettings {
   /** 0 means unlimited practice. */
   laps: number
   ghost: boolean
+  /** Race the APEX AI benchmark WR ghost when no rival ghost is selected. */
+  aiGhost: boolean
   difficulty: TimeTrialDifficulty
   camera: CameraChoice
   timeMode: TimeMode
@@ -59,6 +61,8 @@ export interface TimeTrialConfig {
   /** 0 means unlimited practice. */
   totalLaps: number
   ghostEnabled: boolean
+  /** Race the APEX AI benchmark WR ghost when no rival ghost is selected. */
+  aiGhost?: boolean
   difficulty: TimeTrialDifficulty
   camera: CameraChoice
   timeMode: TimeMode

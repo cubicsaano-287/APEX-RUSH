@@ -1492,6 +1492,34 @@ section('time trial benchmark targets')
     ok(strip.includes('TRACKMASTER') && strip.includes('APEX AI') && strip.includes('data-bench-level="wr"') && strip.includes('data-medal-earned="gold"'), `${c.id}: benchmark strip shows targets and earned medal`)
   }
   eq(bench.getBenchmarkLevels('bogus-circuit'), null, 'unknown circuit has no benchmark')
+
+  // APEX AI benchmark ghost: a raceable ghost that matches the WR target.
+  const aiGhostMod = await import('../game/timetrial/aiGhost')
+  const ghostTrackMod = await import('../game/timetrial/ghostTrack')
+  const trackDataMod = await import('../game/trackData')
+  for (const c of circuitsMod.CIRCUITS) {
+    const ai = aiGhostMod.getAiGhost(c.id)
+    const wr = bench.getBenchmarkWrMs(c.id)
+    ok(!!ai && wr !== null, `${c.id}: APEX AI ghost exists`)
+    if (!ai || wr === null) continue
+    const track = trackDataMod.getTrackData(c.layoutId)
+    const decoded = ghostTrackMod.buildGhostTrack(ai.lap, track.count)
+    eq(ai.lapMs, wr, `${c.id}: AI ghost time equals the benchmark WR target`)
+    eq(ai.lap.durationMs, wr, `${c.id}: AI ghost duration equals the WR target`)
+    ok(!!decoded && decoded.durationMs === wr, `${c.id}: AI ghost decodes to the WR duration`)
+    ok(!!decoded && decoded.progress[0] <= 1 && decoded.progress[decoded.progress.length - 1] >= track.count - 1, `${c.id}: AI ghost covers the full lap`)
+    ok(ai.lap.frames.length % 6 === 0 && ai.lap.frames.length >= 6 * 2, `${c.id}: AI ghost frames are valid`)
+    ok(ai.sectors[0] > 0 && ai.sectors[1] > ai.sectors[0] && ai.sectors[2] === wr, `${c.id}: AI ghost sectors add up to the WR time`)
+    ok(!!decoded && ghostTrackMod.ghostTimeAtProgress(decoded, Math.floor(track.count / 2)) !== null, `${c.id}: AI ghost has a mid-lap time`)
+    const rival = ai.rival('kestrel-07', 'Kestrel 07')
+    ok(rival.playerName === 'APEX AI' && rival.recordId === -1 && rival.lapMs === wr && rival.circuitId === c.id, `${c.id}: AI ghost rival shape`)
+    ok(rival.sectors !== null && rival.sectors[2] === wr, `${c.id}: AI rival sectors match the WR time`)
+  }
+  eq(aiGhostMod.getAiGhost('bogus-circuit'), null, 'unknown circuit has no AI ghost')
+  const ttSettingsMod = await import('../game/timetrial/saveData')
+  eq(ttSettingsMod.createDefaultTimeTrialSettings().aiGhost, true, 'APEX AI ghost is on by default')
+  eq(ttSettingsMod.sanitizeTimeTrialSettings({ aiGhost: false }).aiGhost, false, 'APEX AI ghost off is kept')
+  eq(ttSettingsMod.sanitizeTimeTrialSettings({ aiGhost: 'yes' }).aiGhost, true, 'bad AI ghost value falls back to default')
 }
 
 // ---------------------------------------------------------------- summary
