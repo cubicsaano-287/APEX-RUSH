@@ -47,6 +47,7 @@ import { OnlinePanel } from '../timetrial/TimeTrialOnline'
 import { getCachedWorldRecords } from '../timetrial/online'
 import type { TimeTrialFocus, TimeTrialScreen } from '../timetrial/TimeTrialScreen'
 import type { GameLaunch } from '../career/types'
+import { benchmarkChipsHtml, benchmarkResultHtml, getBenchmarkWrMs } from '../timetrial/benchmarks'
 import { applyQualityToBody, isGraphicsQuality } from '../quality'
 import { showGraphicsSetup } from './GraphicsSetup'
 
@@ -1731,15 +1732,19 @@ export class MainMenu {
       const t = save.bestLaps[env.id]
       const isTop = t !== undefined && t === best
       const wr = worldRecords[env.id]
+      const benchWr = getBenchmarkWrMs(env.id)
       const wrLine = wr
         ? `WORLD RECORD ${formatLap(wr.lapMs)} · ${esc(wr.playerName)} · ${esc(wr.vehicleName)}`
-        : 'NO ONLINE WORLD RECORD YET'
+        : `NO ONLINE WORLD RECORD YET · BENCHMARK WR ${benchWr !== null ? formatLap(benchWr) : '—'} · APEX AI`
+      const onlineWr = wr ? { lapMs: wr.lapMs, playerName: wr.playerName } : null
       return `
         <li class="mm-lb-row${isTop ? ' is-top' : ''}" style="--env-accent:${env.accentCss}" data-venue="${esc(env.id)}">
           <span class="mm-lb-rank">${String(i + 1).padStart(2, '0')}</span>
           <span class="mm-lb-env">
             <strong>${esc(env.name)}</strong>
             <em class="mm-lb-wr${wr ? '' : ' is-empty'}">${wrLine}</em>
+            <span class="mm-lb-bench" data-bench-venue="${esc(env.id)}">${benchmarkChipsHtml(env.id, { lapMs: t ?? null, onlineWr })}</span>
+            ${t !== undefined ? `<span class="mm-lb-medal">${benchmarkResultHtml(env.id, t, onlineWr)}</span>` : ''}
           </span>
           <span class="mm-lb-time${t === undefined ? ' is-empty' : ''}">${t === undefined ? 'NO TIME' : formatLap(t)}</span>
           <span class="mm-lb-status">${t === undefined ? '—' : 'PERSONAL BEST'}</span>

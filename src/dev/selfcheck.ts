@@ -1461,6 +1461,39 @@ section('Season 1 online: season schedule architecture')
   ok(queryOk, 'every week produces a valid leaderboard query')
 }
 
+// ---------------------------------------------------------- benchmark targets
+
+section('time trial benchmark targets')
+{
+  const bench = await import('../game/timetrial/benchmarks')
+  const circuitsMod = await import('../game/timetrial/circuits')
+  for (const c of circuitsMod.CIRCUITS) {
+    const levels = bench.getBenchmarkLevels(c.id)
+    ok(!!levels && levels.length === 6, `${c.id}: six benchmark targets`)
+    if (!levels) continue
+    eq(levels.map((l: { id: string }) => l.id).join(','), 'bronze,silver,gold,trackmaster,champion,wr', `${c.id}: target order`)
+    let ordered = true
+    for (let i = 1; i < levels.length; i++) if (levels[i].timeMs >= levels[i - 1].timeMs) ordered = false
+    ok(ordered, `${c.id}: every target is faster than the one before`)
+    eq(levels[3].label, 'TRACKMASTER', `${c.id}: trackmaster label`)
+    eq(levels[3].color, '#35e07a', `${c.id}: trackmaster is green`)
+    eq(levels[5].holder, 'APEX AI', `${c.id}: benchmark WR holder is APEX AI`)
+    eq(bench.benchmarkForLap(c.id, levels[2].timeMs).level?.id, 'gold', `${c.id}: gold time earns GOLD`)
+    eq(bench.benchmarkForLap(c.id, levels[3].timeMs - 10).level?.id, 'trackmaster', `${c.id}: faster than gold earns TRACKMASTER`)
+    eq(bench.benchmarkForLap(c.id, levels[5].timeMs).level?.id, 'wr', `${c.id}: benchmark WR time earns WR`)
+    eq(bench.benchmarkForLap(c.id, levels[5].timeMs).next, null, `${c.id}: WR is the top target`)
+    const slow = bench.benchmarkForLap(c.id, levels[0].timeMs + 5000)
+    ok(slow.level === null && slow.next?.id === 'bronze' && slow.gapMs === 5000, `${c.id}: slower than bronze shows gap`)
+    const online = bench.getBenchmarkLevels(c.id, { lapMs: levels[5].timeMs - 1000, playerName: 'REAL DRIVER' })
+    ok(online?.[5].timeMs === levels[5].timeMs - 1000 && online?.[5].holder === 'REAL DRIVER' && online?.[5].onlineWr === true, `${c.id}: faster online WR replaces the WR target`)
+    const slowOnline = bench.getBenchmarkLevels(c.id, { lapMs: levels[4].timeMs, playerName: 'REAL DRIVER' })
+    ok(slowOnline?.[5].timeMs === levels[5].timeMs && slowOnline?.[5].holder === 'APEX AI', `${c.id}: slower online WR keeps the benchmark WR target`)
+    const strip = bench.benchmarkStripHtml(c.id, { lapMs: levels[2].timeMs })
+    ok(strip.includes('TRACKMASTER') && strip.includes('APEX AI') && strip.includes('data-bench-level="wr"') && strip.includes('data-medal-earned="gold"'), `${c.id}: benchmark strip shows targets and earned medal`)
+  }
+  eq(bench.getBenchmarkLevels('bogus-circuit'), null, 'unknown circuit has no benchmark')
+}
+
 // ---------------------------------------------------------------- summary
 
 if (failures.length > 0) {

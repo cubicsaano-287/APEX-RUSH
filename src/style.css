@@ -1524,6 +1524,97 @@ body[data-quality='low'] .pause-card {
   }
 }
 
+/* ---------------------------------------------------- benchmark targets */
+
+.bench-bronze {
+  --bench-color: #cd8a57;
+}
+.bench-silver {
+  --bench-color: #c7d0da;
+}
+.bench-gold {
+  --bench-color: #ffd24a;
+}
+.bench-trackmaster {
+  --bench-color: #35e07a;
+}
+.bench-champion {
+  --bench-color: #ff5a4d;
+}
+.bench-wr {
+  --bench-color: #8ef0ff;
+}
+
+.bench-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.04);
+  font: 700 10px/1.25 var(--font);
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+  opacity: 0.72;
+}
+
+.bench-chip em {
+  font-style: normal;
+  font-weight: 800;
+  color: var(--bench-color);
+}
+
+.bench-chip b {
+  font-weight: 700;
+  color: rgba(244, 239, 228, 0.8);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+.bench-chip.is-earned {
+  opacity: 1;
+  border-color: var(--bench-color);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.bench-chip.is-best {
+  box-shadow: 0 0 12px -2px var(--bench-color);
+  background: rgba(255, 255, 255, 0.13);
+}
+
+.bench-result {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.bench-result.is-none {
+  font: 700 10px var(--font);
+  letter-spacing: 0.12em;
+  color: var(--muted);
+}
+
+.bench-medal {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--bench-color);
+  color: #14181c;
+  font: 800 10px var(--font);
+  letter-spacing: 0.14em;
+  white-space: nowrap;
+}
+
+.bench-gap {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  letter-spacing: 0.04em;
+}
+
 /* --------------------------------------------------- graphics setup popup */
 
 .gfx-setup {

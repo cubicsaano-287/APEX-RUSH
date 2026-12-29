@@ -13,6 +13,7 @@ import {
   getCircuitPreview,
   type CircuitDefinition,
 } from './circuits'
+import { benchmarkResultHtml, getBenchmarkLevels } from './benchmarks'
 import {
   getCircuitBest,
   getTimeTrialRecord,
@@ -344,12 +345,30 @@ export class TimeTrialScreen {
       const el = this.root.querySelector<HTMLElement>(`[data-circuit-wr="${c.id}"]`)
       if (!el) continue
       const wr = wrs[c.id]
-      el.textContent = wr ? `WR ${formatLapMs(wr.lapMs)} · ${wr.playerName}` : 'WR —'
+      const benchWr = getBenchmarkLevels(c.id)?.find((l) => l.id === 'wr')
+      el.textContent = wr
+        ? `WR ${formatLapMs(wr.lapMs)} · ${wr.playerName}`
+        : benchWr
+          ? `BENCHMARK WR ${formatLapMs(benchWr.timeMs)} · APEX AI`
+          : 'WR —'
+      // A faster online WR also moves the WR benchmark target.
+      const benchEl = this.root.querySelector<HTMLElement>(`[data-circuit-bench="${c.id}"]`)
+      const best = getCircuitBest(c.id)
+      if (benchEl && best) {
+        benchEl.innerHTML = benchmarkResultHtml(c.id, best.record.bestMs, wr ? { lapMs: wr.lapMs, playerName: wr.playerName } : null)
+      }
     }
     const startWr = this.root.querySelector<HTMLElement>('#tt-start-wr')
     if (startWr) {
-      const wr = wrs[this.selectedCircuit().id]
-      startWr.textContent = wr ? formatLapMs(wr.lapMs) : '—'
+      const id = this.selectedCircuit().id
+      const wr = wrs[id]
+      const benchWr = getBenchmarkLevels(id)?.find((l) => l.id === 'wr')
+      startWr.textContent = wr ? formatLapMs(wr.lapMs) : benchWr ? formatLapMs(benchWr.timeMs) : '—'
+      const startBench = this.root.querySelector<HTMLElement>('#tt-start-bench')
+      const record = getTimeTrialRecord(id, this.vehicleChoice)
+      if (startBench && record) {
+        startBench.innerHTML = benchmarkResultHtml(id, record.bestMs, wr ? { lapMs: wr.lapMs, playerName: wr.playerName } : null)
+      }
     }
   }
 
@@ -381,7 +400,16 @@ export class TimeTrialScreen {
       const preview = getCircuitPreview(c.layoutId)
       const bestVehicle = best ? getVehicleDefinition(best.vehicleId)?.name ?? best.vehicleId : ''
       const wr = worldRecords[c.id]
-      const wrText = wr ? `WR ${formatLapMs(wr.lapMs)} · ${wr.playerName}` : 'WR —'
+      const benchWr = getBenchmarkLevels(c.id)?.find((l) => l.id === 'wr')
+      const gold = getBenchmarkLevels(c.id)?.find((l) => l.id === 'gold')
+      const wrText = wr
+        ? `WR ${formatLapMs(wr.lapMs)} · ${wr.playerName}`
+        : benchWr
+          ? `BENCHMARK WR ${formatLapMs(benchWr.timeMs)} · APEX AI`
+          : 'WR —'
+      const benchLine = best
+        ? benchmarkResultHtml(c.id, best.record.bestMs, wr ? { lapMs: wr.lapMs, playerName: wr.playerName } : null)
+        : `<span class="bench-result is-none">GOLD TARGET ${gold ? formatLapMs(gold.timeMs) : '—'}</span>`
       const marks = preview.sectorMarks
         .map((m) => `<circle class="tt-preview-sector" cx="${m.x.toFixed(1)}" cy="${m.y.toFixed(1)}" r="2.2" />`)
         .join('')
@@ -408,6 +436,7 @@ export class TimeTrialScreen {
             <em>${best ? esc(bestVehicle) : 'NO TIME SET'}</em>
           </span>
           <span class="tt-circuit-wr" data-circuit-wr="${c.id}">${esc(wrText)}</span>
+          <span class="tt-circuit-bench" data-circuit-bench="${c.id}">${benchLine}</span>
           <span class="tt-circuit-req">REQUIRES · ${esc(circuitRequirementText(c))}</span>
           ${sharedLayout ? `<span class="tt-circuit-shared">SHARED LAYOUT · ${esc(c.layoutId.toUpperCase())}</span>` : ''}
         </button>`
@@ -448,6 +477,11 @@ export class TimeTrialScreen {
     const ghostNote = this.ghostNoteText()
     const difficultyNote = DIFFICULTY_PRESETS[settings.difficulty].note
     const startWr = worldRecords[circuit.id]
+    const startBenchWr = getBenchmarkLevels(circuit.id)?.find((l) => l.id === 'wr')
+    const startGold = getBenchmarkLevels(circuit.id)?.find((l) => l.id === 'gold')
+    const startBenchLine = record
+      ? benchmarkResultHtml(circuit.id, record.bestMs, startWr ? { lapMs: startWr.lapMs, playerName: startWr.playerName } : null)
+      : `<span class="bench-result is-none">GOLD TARGET ${startGold ? formatLapMs(startGold.timeMs) : '—'}</span>`
 
     const startDisabled = !chosen || this.launching
     const pbText = record ? formatLapMs(record.bestMs) : 'NO TIME SET'
@@ -550,7 +584,8 @@ export class TimeTrialScreen {
                   <div class="tt-start-title">${esc(chosen ? chosen.name : 'NO ELIGIBLE VEHICLE')} <span>·</span> ${esc(lapLabel)}</div>
                   <div class="tt-start-meta">
                     <span>PB <b data-start-pb>${pbText}</b></span>
-                    <span>WR <b id="tt-start-wr">${startWr ? formatLapMs(startWr.lapMs) : '—'}</b></span>
+                    <span>WR <b id="tt-start-wr">${startWr ? formatLapMs(startWr.lapMs) : startBenchWr ? formatLapMs(startBenchWr.timeMs) : '—'}</b></span>
+                    <span id="tt-start-bench">${startBenchLine}</span>
                     <span id="tt-rival-meta">${rival ? `RIVAL GHOST · ${esc(rival.playerName.toUpperCase())} · ${formatLapMs(rival.lapMs)}` : 'NO RIVAL GHOST'}</span>
                     <span>${esc(DIFFICULTY_LABELS[settings.difficulty])}</span>
                     <span>${esc(CAMERA_OPTIONS.find(([v]) => v === settings.camera)?.[1] ?? settings.camera)}</span>

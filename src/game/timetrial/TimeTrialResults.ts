@@ -1,4 +1,6 @@
 import { formatLapMs, getCircuit } from './circuits'
+import { benchmarkStripHtml } from './benchmarks'
+import { getCachedWorldRecords } from './online'
 import { invalidReasonText } from './timing'
 import type { TimeTrialResultActions, TimeTrialSummary } from './types'
 
@@ -21,6 +23,12 @@ export function mountTimeTrialResults(
 ): { element: HTMLElement; dispose: () => void } {
   const s = summary
   const circuit = getCircuit(s.circuitId)
+  const onlineWr = getCachedWorldRecords()[s.circuitId]
+  const benchStrip = benchmarkStripHtml(s.circuitId, {
+    lapMs: s.bestLapMs,
+    onlineWr: onlineWr ? { lapMs: onlineWr.lapMs, playerName: onlineWr.playerName } : null,
+    title: 'BENCHMARK MEDALS',
+  })
   const newRecord = s.improved && s.newBestMs !== null
   const improvementText =
     s.improvementMs !== null && s.improvementMs > 0
@@ -108,6 +116,8 @@ export function mountTimeTrialResults(
         <div class="tt-res-stat"><span class="tt-stat-label">PREVIOUS PB</span><span class="tt-stat-value" data-tt-prev-pb="${s.previousBestMs ?? ''}">${formatLapMs(s.previousBestMs)}</span></div>
         <div class="tt-res-stat${newRecord ? ' is-new' : ''}"><span class="tt-stat-label">NEW PB</span><span class="tt-stat-value" data-tt-new-pb="${newRecord ? (s.newBestMs ?? '') : ''}">${newRecord ? formatLapMs(s.newBestMs) : '—'}</span></div>
       </div>
+
+      ${benchStrip ? `<div class="tt-res-bench">${benchStrip}</div>` : ''}
 
       <div class="tt-res-grid">
         <section class="tt-res-panel tt-res-laps" aria-label="Session laps">

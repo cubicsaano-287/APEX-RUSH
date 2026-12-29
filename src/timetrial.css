@@ -1599,6 +1599,81 @@ body.tt-open {
   max-width: 240px;
 }
 
+/* ---- benchmark targets */
+
+.tt-circuit-bench {
+  margin-top: 2px;
+}
+
+.tt-online-wr.is-benchmark {
+  border-color: rgba(142, 240, 255, 0.45);
+  background: linear-gradient(150deg, rgba(142, 240, 255, 0.12), rgba(40, 120, 160, 0.08));
+}
+
+.tt-online-wr-chip.is-benchmark {
+  border-color: rgba(142, 240, 255, 0.4);
+  color: var(--tt-text);
+}
+
+.tt-bench {
+  margin: 12px 0 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--tt-line);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.tt-bench .bench-chip {
+  font-size: 11px;
+  padding: 3px 9px;
+}
+
+.tt-bench-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.tt-bench-title {
+  color: var(--tt-text);
+  font: 800 11px var(--tt-font);
+  letter-spacing: 0.16em;
+}
+
+.tt-bench-sub {
+  color: var(--tt-dim);
+  font: 700 10px var(--tt-font);
+  letter-spacing: 0.12em;
+}
+
+.tt-bench-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tt-bench-result {
+  margin-top: 8px;
+}
+
+.tt-bench-note {
+  margin: 8px 0 0;
+  color: var(--tt-dim);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.tt-bench .bench-gap {
+  color: var(--tt-muted);
+}
+
+.tt-res-bench {
+  margin-top: 12px;
+}
+
 /* ---- responsive */
 
 @media (max-width: 1080px) {
@@ -1658,6 +1733,10 @@ body.tt-open {
   }
   .tt-res-actions .tt-btn {
     flex: 1 1 calc(50% - 10px);
+  }
+  .tt-bench .bench-chip {
+    font-size: 10px;
+    padding: 2px 7px;
   }
 }
 

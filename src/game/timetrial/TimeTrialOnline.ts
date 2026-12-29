@@ -10,6 +10,7 @@ import type {
 } from '../../online/types'
 import { getSave } from '../menu/save'
 import { CIRCUITS, formatGapMs, formatLapMs, getCircuit } from './circuits'
+import { benchmarkStripHtml, getBenchmarkLevels } from './benchmarks'
 import {
   OnlineError,
   MAX_FAVOURITE_RIVALS,
@@ -590,13 +591,22 @@ export class OnlinePanel {
     const rival = getRivalSelection(circuitId)
     const rivalId = rival?.recordId ?? null
     const wr = data?.worldRecord ?? null
+    const onlineWr = wr ? { lapMs: wr.lapMs, playerName: wr.playerName } : null
+    const benchWr = getBenchmarkLevels(circuitId)?.find((l) => l.id === 'wr') ?? null
     const wrHtml = wr
       ? `<div class="tt-online-wr" data-online-wr="${wr.recordId}">
           <span class="tt-online-wr-flag">WORLD RECORD</span>
           <b class="tt-online-wr-time">${formatLapMs(wr.lapMs)}</b>
           <span class="tt-online-wr-holder">${esc(wr.playerName)} · ${esc(wr.vehicleName)} · ${esc(formatRecordDate(wr.date))}</span>
         </div>`
-      : `<div class="tt-online-wr is-empty"><span class="tt-online-wr-flag">WORLD RECORD</span><b class="tt-online-wr-time">—</b><span class="tt-online-wr-holder">NO VERIFIED LAP YET · SET THE FIRST RECORD</span></div>`
+      : benchWr
+        ? `<div class="tt-online-wr is-benchmark" data-online-wr="benchmark">
+            <span class="tt-online-wr-flag">BENCHMARK WR · APEX AI</span>
+            <b class="tt-online-wr-time">${formatLapMs(benchWr.timeMs)}</b>
+            <span class="tt-online-wr-holder">BENCHMARK LAP BY THE GAME AI · NOT A PLAYER RECORD</span>
+          </div>`
+        : `<div class="tt-online-wr is-empty"><span class="tt-online-wr-flag">WORLD RECORD</span><b class="tt-online-wr-time">—</b><span class="tt-online-wr-holder">NO VERIFIED LAP YET · SET THE FIRST RECORD</span></div>`
+    const benchStrip = benchmarkStripHtml(circuitId, { onlineWr })
 
     const filters = `
       <div class="tt-online-filters">
@@ -610,7 +620,7 @@ export class OnlinePanel {
     } else if (!data) {
       body = ''
     } else if (data.entries.length === 0) {
-      body = `<div class="tt-online-empty" data-online-state="empty">NO VERIFIED RECORDS IN THIS CATEGORY YET.<br/><span>Set a valid lap with the ghost on and upload it to open the board.</span></div>`
+      body = `<div class="tt-online-empty" data-online-state="empty">NO VERIFIED PLAYER RECORDS IN THIS CATEGORY YET.<br/><span>Race the benchmark targets above. Set a valid lap with the ghost on and upload it to open the board.</span></div>`
     } else {
       const rows = data.entries.map((e) => this.circuitRow(e, rivalId, circuitId)).join('')
       body = `
@@ -658,6 +668,7 @@ export class OnlinePanel {
       ${this.rivalStrip(circuitId)}
       ${this.favouritesStrip(circuitId)}
       ${wrHtml}
+      ${benchStrip}
       <div class="tt-online-meta" data-online-state="${data ? 'ready' : this.error ? 'offline' : 'loading'}">
         ${data ? `${data.total} RANKED LAP${data.total === 1 ? '' : 'S'} · ${esc(this.filterLabel())} · ${this.loading ? 'UPDATING…' : 'UPDATED ' + esc(timeAgo(data.updatedAt))}` : this.error ? 'NO CACHED RANKINGS FOR THIS BOARD' : 'CONNECTING TO THE ONLINE SERVICE…'}
       </div>
@@ -675,14 +686,15 @@ export class OnlinePanel {
 
   private renderGlobal(): string {
     const data = this.globalData
-    const wrList = data
-      ? Object.entries(data.worldRecords)
-          .map(
-            ([cid, wr]) =>
-              `<span class="tt-online-wr-chip"><em>${esc(this.ctx?.getCircuitShortName(cid) ?? cid.toUpperCase())}</em> ${formatLapMs(wr.lapMs)} · ${esc(wr.playerName)}</span>`,
-          )
-          .join('')
-      : ''
+    const wrList = CIRCUITS.map((c) => {
+      const short = esc(this.ctx?.getCircuitShortName(c.id) ?? getCircuit(c.id)?.short ?? c.id.toUpperCase())
+      const wr = data?.worldRecords[c.id]
+      if (wr) return `<span class="tt-online-wr-chip"><em>${short}</em> ${formatLapMs(wr.lapMs)} · ${esc(wr.playerName)}</span>`
+      const benchWr = getBenchmarkLevels(c.id)?.find((l) => l.id === 'wr')
+      return benchWr
+        ? `<span class="tt-online-wr-chip is-benchmark"><em>${short}</em> ${formatLapMs(benchWr.timeMs)} · APEX AI (BENCHMARK)</span>`
+        : ''
+    }).join('')
     let body: string
     if (this.loading && !data) {
       body = `<div class="tt-online-empty" data-online-state="loading">LOADING GLOBAL STANDINGS…</div>`

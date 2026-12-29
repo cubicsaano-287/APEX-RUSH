@@ -1386,6 +1386,34 @@
   overflow: hidden;
 }
 
+.mm-lb-row {
+  padding-top: 9px;
+  padding-bottom: 9px;
+}
+
+.mm-lb-env em.mm-lb-wr {
+  white-space: normal;
+  overflow: visible;
+}
+
+.mm-lb-bench {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.mm-lb-env .bench-chip em {
+  color: var(--bench-color);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+}
+
+.mm-lb-medal {
+  margin-top: 2px;
+}
+
 .mm-lb-head,
 .mm-lb-row {
   display: grid;
