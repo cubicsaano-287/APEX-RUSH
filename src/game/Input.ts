@@ -1,7 +1,37 @@
-/** Keyboard and touch input. Key bindings can be overridden per action. */
+/** Keyboard, touch and gamepad input. Key bindings can be overridden per action. */
 
 const PREVENT_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Backspace'])
 const HOLD_ACTIONS = ['throttle', 'brake', 'left', 'right', 'handbrake', 'nitro', 'lookBack'] as const
+
+// Gamepad layout (standard mapping: Xbox and PlayStation pads in Chrome, Edge and Firefox).
+// Right trigger = throttle, left trigger = brake, left stick or D-pad = steer,
+// A = drift, X = nitro, RB = look back (hold), Y = camera, Start = pause.
+const PAD = {
+  drift: 0,
+  nitro: 2,
+  camera: 3,
+  lookBack: 5,
+  brakeAxis: 6,
+  throttleAxis: 7,
+  pause: 9,
+  dpadUp: 12,
+  dpadDown: 13,
+  dpadLeft: 14,
+  dpadRight: 15,
+} as const
+// Stick movement below this is ignored (slight drift on worn sticks).
+const PAD_STEER_DEADZONE = 0.15
+// Trigger travel below this is ignored, so a resting finger gives no throttle.
+const PAD_TRIGGER_DEADZONE = 0.06
+// Steering smoothing per second: higher is faster, lower is softer.
+const PAD_STEER_SMOOTH_RATE = 14
+
+/** Scale a -1..1 axis past its deadzone back to full range; values inside it become 0. */
+const applyDeadzone = (value: number, deadzone: number): number => {
+  const abs = Math.min(1, Math.abs(value))
+  if (abs <= deadzone) return 0
+  return (Math.sign(value) * (abs - deadzone)) / (1 - deadzone)
+}
 type HoldAction = (typeof HOLD_ACTIONS)[number]
 export type InputAction = 'camera' | 'pause' | 'reset'
 export type InputBinding = HoldAction | InputAction
@@ -47,6 +77,16 @@ export class Input {
     lookBack: false,
   }
   private queued = new Set<InputAction>()
+  // Gamepad state, refreshed once per frame by pollGamepad().
+  private padSteer = 0
+  private padThrottle = 0
+  private padBrake = 0
+  private padHandbrake = false
+  private padNitro = false
+  private padLookBack = false
+  private padPrevButtons: boolean[] = []
+  // After a focus loss, skip button edges once so a held button does not fire.
+  private padSkipEdges = false
   private touchRoot: HTMLDivElement | null = null
   /** Touch helper: hold the throttle without a finger on GAS. */
   private autoThrottle = false
@@ -92,6 +132,14 @@ export class Input {
     this.keys.clear()
     for (const act of HOLD_ACTIONS) this.touch[act] = false
     this.touchRoot?.querySelectorAll('.pressed').forEach((el) => el.classList.remove('pressed'))
+    // Release gamepad holds too, so a held trigger or stick does not stick.
+    this.padSteer = 0
+    this.padThrottle = 0
+    this.padBrake = 0
+    this.padHandbrake = false
+    this.padNitro = false
+    this.padLookBack = false
+    this.padSkipEdges = true
   }
 
   private onVisibility = (): void => {
@@ -115,37 +163,104 @@ export class Input {
     return this.autoThrottle
   }
 
+  /**
+   * Read the first connected gamepad. Call once per frame before reading
+   * inputs. Keyboard and touch values stay separate and are never changed.
+   */
+  pollGamepad(dt: number): void {
+    const pads = typeof navigator.getGamepads === 'function' ? navigator.getGamepads() : null
+    let pad: Gamepad | null = null
+    if (pads) {
+      for (const p of pads) {
+        if (!p || !p.connected) continue
+        // Prefer a standard-mapping pad (Xbox/PlayStation layout).
+        if (!pad || p.mapping === 'standard') pad = p
+        if (p.mapping === 'standard') break
+      }
+    }
+    const connected = pad !== null
+    const buttons = pad ? pad.buttons : []
+    const down = (i: number): boolean => {
+      const b = buttons[i]
+      return !!b && (b.pressed || b.value > 0.5)
+    }
+    const trigger = (i: number): number => {
+      const b = buttons[i]
+      return b ? applyDeadzone(b.value, PAD_TRIGGER_DEADZONE) : 0
+    }
+
+    // One-shot actions fire on the press edge only, not while the button is held.
+    if (connected) {
+      const prev = this.padPrevButtons
+      const pressed = buttons.map((_, i) => down(i))
+      if (!this.padSkipEdges) {
+        if (pressed[PAD.pause] && !prev[PAD.pause]) this.queued.add('pause')
+        if (pressed[PAD.camera] && !prev[PAD.camera]) this.queued.add('camera')
+      }
+      this.padPrevButtons = pressed
+      this.padSkipEdges = false
+    } else {
+      this.padPrevButtons = []
+    }
+
+    // Steering: +1 = left, the same sign as the keyboard steer value.
+    // Apply the deadzone, then smooth the stick for finer control.
+    let targetSteer = connected ? -applyDeadzone(pad?.axes[0] ?? 0, PAD_STEER_DEADZONE) : 0
+    if (connected && down(PAD.dpadLeft) !== down(PAD.dpadRight)) {
+      targetSteer = down(PAD.dpadLeft) ? 1 : -1
+    }
+    const blend = 1 - Math.exp(-PAD_STEER_SMOOTH_RATE * Math.max(0, dt))
+    this.padSteer += (targetSteer - this.padSteer) * blend
+    if (targetSteer === 0 && Math.abs(this.padSteer) < 0.001) this.padSteer = 0
+
+    if (connected) {
+      this.padThrottle = down(PAD.dpadUp) ? 1 : trigger(PAD.throttleAxis)
+      this.padBrake = down(PAD.dpadDown) ? 1 : trigger(PAD.brakeAxis)
+      this.padHandbrake = down(PAD.drift)
+      this.padNitro = down(PAD.nitro)
+      this.padLookBack = down(PAD.lookBack)
+    } else {
+      this.padThrottle = 0
+      this.padBrake = 0
+      this.padHandbrake = false
+      this.padNitro = false
+      this.padLookBack = false
+    }
+  }
+
   /** Throttle input, 0..1. Auto gas holds it while the brake is up. */
   get throttle(): number {
     if (this.held('throttle') || this.touch.throttle) return 1
-    if (this.autoThrottle && !this.held('brake') && !this.touch.brake) return 1
-    return 0
+    if (this.autoThrottle && !this.held('brake') && !this.touch.brake && this.padBrake === 0) return 1
+    return this.padThrottle
   }
 
   /** Brake / reverse input, 0..1 */
   get brake(): number {
-    return this.held('brake') || this.touch.brake ? 1 : 0
+    if (this.held('brake') || this.touch.brake) return 1
+    return this.padBrake
   }
 
-  /** Steering input: +1 = left, -1 = right. */
+  /** Steering input: +1 = left, -1 = right. The pad gives analog values. */
   get steer(): number {
     const left = this.held('left') || this.touch.left ? 1 : 0
     const right = this.held('right') || this.touch.right ? 1 : 0
-    return left - right
+    if (left !== right) return left - right
+    return this.padSteer
   }
 
   get handbrake(): boolean {
-    return this.held('handbrake') || this.touch.handbrake
+    return this.held('handbrake') || this.touch.handbrake || this.padHandbrake
   }
 
-  /** True while the nitro control is held (keyboard or touch). */
+  /** True while the nitro control is held (keyboard, touch or gamepad). */
   get nitro(): boolean {
-    return this.held('nitro') || this.touch.nitro
+    return this.held('nitro') || this.touch.nitro || this.padNitro
   }
 
-  /** True while the look-back control is held (Backspace key or touch button). */
+  /** True while the look-back control is held (Backspace key, touch button or pad RB). */
   get lookBack(): boolean {
-    return this.held('lookBack') || this.touch.lookBack
+    return this.held('lookBack') || this.touch.lookBack || this.padLookBack
   }
 
   /** Read and clear a one-shot action (camera, pause, reset). */

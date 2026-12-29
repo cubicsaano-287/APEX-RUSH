@@ -509,6 +509,8 @@ export class Game {
     this.lastTime = now
     this.watchFrameRate(rawDt)
 
+    // Read the gamepad before global input so pad pause/camera work this frame.
+    this.input.pollGamepad(dt)
     this.handleGlobalInput()
     // Climate also animates while paused, so time/weather changes preview live.
     this.updateClimate(dt)
