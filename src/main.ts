@@ -17,6 +17,7 @@ import {
 } from './game/vehicle/ImportedCar'
 import { requiredVehicleIds } from './game/vehicle/raceModels'
 import type { TimeTrialFocus } from './game/timetrial/TimeTrialScreen'
+import { getEnvironment } from './game/environments'
 
 const container = document.getElementById('app')
 if (!container) throw new Error('Missing #app container')
@@ -87,7 +88,10 @@ async function launchGame(launch?: GameLaunch): Promise<void> {
     // Wait only for the models this race uses (player, rivals, rival ghost).
     // The rest of the car models keep loading in the background.
     const [, { Game }] = await Promise.all([raceModels(launch), import('./game/Game')])
-    const game = new Game(container!, canvas, undefined, {
+    // Endless Drive can start on the venue picked in the menu; other modes
+    // resolve their venue from the launch config or the saved environment.
+    const endlessEnv = launch?.endless ? getEnvironment(launch.endless.envId) : undefined
+    const game = new Game(container!, canvas, endlessEnv, {
       audio: getAudio(),
       climate: {
         timeMode: g.startTime,

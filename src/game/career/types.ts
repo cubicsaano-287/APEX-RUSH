@@ -111,4 +111,6 @@ export interface GameLaunch {
   race?: CareerRaceConfig
   /** When set, the drive is a solo Time Trial session. */
   timeTrial?: TimeTrialConfig
+  /** When set, the drive is Endless Drive on this venue. */
+  endless?: { envId: EnvironmentId }
 }

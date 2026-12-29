@@ -1,6 +1,6 @@
 import type { AudioManager, AudioSettings, UiSound } from '../audio/AudioManager'
 import { engineProfileForVehicle } from '../audio/engineProfiles'
-import { ENVIRONMENT_LIST, getEnvironment, resolveInitialEnvironmentId } from '../environments'
+import { ENVIRONMENT_LIST, getEnvironment, normalizeEnvironmentId, rememberEnvironment, resolveInitialEnvironmentId } from '../environments'
 import { CarShowroom } from './CarShowroom'
 import {
   formatDuration,
@@ -208,6 +208,8 @@ export class MainMenu {
   private timeTrialLoading = false
   private pendingCareerOpen: { championshipId?: string; eventId?: string } | null = null
   private pendingTimeTrialOpen: { focus: TimeTrialFocus | null } | null = null
+  /** Endless Drive venue picker is open under the mode cards on the Play screen. */
+  private endlessPickerOpen = false
   private dragPointer: number | null = null
   private lastDragX = 0
   private lastHoverAt = 0
@@ -518,11 +520,11 @@ export class MainMenu {
                 <span class="mm-mode-desc">Five tiers, championships and rival crews. Earn XP and credits, unlock new cars and climb from Local Racing to the World Championship.</span>
                 <span class="mm-mode-state">START CAREER <span class="mm-arrow" aria-hidden="true">→</span></span>
               </button>
-              <button type="button" class="mm-mode mm-mode-open" id="play-endless">
+              <button type="button" class="mm-mode mm-mode-open" id="play-endless" aria-expanded="false" aria-controls="mm-endless-picker">
                 <span class="mm-mode-top"><span class="mm-mode-num">02</span><span class="mm-badge">PLAYABLE NOW</span></span>
                 <span class="mm-mode-name">ENDLESS DRIVE</span>
-                <span class="mm-mode-desc">Open lapping on the live circuit. Green lights, rivals, traffic, nitro and changing weather. No lap limit.</span>
-                <span class="mm-mode-state">DRIVE NOW <span class="mm-arrow" aria-hidden="true">→</span></span>
+                <span class="mm-mode-desc">Open lapping on the circuit you pick. Green lights, rivals, traffic, nitro and changing weather. No lap limit.</span>
+                <span class="mm-mode-state">CHOOSE VENUE <span class="mm-arrow" aria-hidden="true">→</span></span>
               </button>
               <button type="button" class="mm-mode mm-mode-open" id="play-timetrial">
                 <span class="mm-mode-top"><span class="mm-mode-num">03</span><span class="mm-badge">PLAYABLE NOW</span></span>
@@ -530,6 +532,33 @@ export class MainMenu {
                 <span class="mm-mode-desc">Solo attack against the clock. Five venues, sector splits, personal-best records and a ghost of your best lap.</span>
                 <span class="mm-mode-state">SET A TIME <span class="mm-arrow" aria-hidden="true">→</span></span>
               </button>
+            </div>
+            <div class="mm-endless-picker" id="mm-endless-picker" hidden>
+              <div class="mm-endless-head">
+                <div>
+                  <p class="mm-eyebrow">ENDLESS DRIVE</p>
+                  <h3 class="mm-endless-title">CHOOSE A VENUE</h3>
+                </div>
+                <button type="button" class="mm-back" id="play-endless-cancel">← CANCEL</button>
+              </div>
+              <div class="mm-venue-grid" role="group" aria-label="Choose an Endless Drive venue">
+                ${ENVIRONMENT_LIST.map((env, i) => {
+                  const current = env.id === resolveInitialEnvironmentId()
+                  return `
+                  <button type="button" class="mm-venue${current ? ' is-current' : ''}" data-endless-env="${env.id}"
+                    style="--env-accent:${env.accentCss};--env-accent-2:${env.accentCss2}" aria-label="Endless Drive: ${env.name}">
+                    <span class="mm-venue-top">
+                      <span class="mm-venue-dot" aria-hidden="true"></span>
+                      ${current ? '<span class="mm-venue-badge">LAST DRIVE</span>' : `<span class="mm-venue-num">0${i + 1}</span>`}
+                    </span>
+                    <span class="mm-venue-body">
+                      <span class="mm-venue-name">${env.name}</span>
+                      <span class="mm-venue-tag">${env.tagline}</span>
+                    </span>
+                    <span class="mm-venue-go">DRIVE <span aria-hidden="true">→</span></span>
+                  </button>`
+                }).join('')}
+              </div>
             </div>
             <p class="mm-footnote">All three modes are playable. Time Trial is open from the start and saves records separately from Career.</p>
           </div>
@@ -1056,7 +1085,18 @@ export class MainMenu {
     }
 
     if (target.closest('#play-endless')) {
-      void this.launchDrive()
+      this.setEndlessPickerOpen(!this.endlessPickerOpen)
+      return
+    }
+    if (target.closest('#play-endless-cancel')) {
+      this.setEndlessPickerOpen(false)
+      this.root.querySelector<HTMLElement>('#play-endless')?.focus({ preventScroll: true })
+      return
+    }
+    const venueBtn = target.closest<HTMLElement>('[data-endless-env]')
+    if (venueBtn) {
+      const envId = normalizeEnvironmentId(venueBtn.dataset.endlessEnv)
+      if (envId) void this.launchDrive({ endless: { envId } })
       return
     }
     if (target.closest('#play-career')) {
@@ -1127,6 +1167,7 @@ export class MainMenu {
   // ------------------------------------------------------------- navigation
   private showScreen(screen: MenuScreen, opts: { focus?: boolean; sound?: boolean } = {}): void {
     const focus = opts.focus ?? true
+    if (screen !== 'play' && this.endlessPickerOpen) this.setEndlessPickerOpen(false, false)
     this.screen = screen
     this.root.dataset.screen = screen
     this.root.scrollTop = 0
@@ -1159,6 +1200,42 @@ export class MainMenu {
   private goHome(): void {
     this.cue('back')
     this.showScreen('home')
+  }
+
+  /** Open or close the venue picker for Endless Drive on the Play screen. */
+  private setEndlessPickerOpen(open: boolean, sound = true): void {
+    this.endlessPickerOpen = open
+    const picker = this.root.querySelector<HTMLElement>('#mm-endless-picker')
+    const card = this.root.querySelector<HTMLElement>('#play-endless')
+    if (picker) picker.hidden = !open
+    if (card) {
+      card.setAttribute('aria-expanded', String(open))
+      card.classList.toggle('is-open', open)
+    }
+    if (open) {
+      if (sound) this.cue('confirm')
+      const first = picker?.querySelector<HTMLElement>('[data-endless-env]')
+      if (first) {
+        window.requestAnimationFrame(() => {
+          first.focus({ preventScroll: true })
+          this.revealEndlessPicker()
+        })
+      }
+    } else if (sound) {
+      this.cue('back')
+    }
+  }
+
+  /** Keep the venue picker clear of the header when the Play screen scrolls. */
+  private revealEndlessPicker(): void {
+    const section = this.activeSection()
+    const picker = this.root.querySelector<HTMLElement>('#mm-endless-picker')
+    if (!section || !picker) return
+    const headerH = this.root.querySelector<HTMLElement>('.mm-top')?.getBoundingClientRect().height ?? 0
+    const r = picker.getBoundingClientRect()
+    if (r.bottom > window.innerHeight - 8 || r.top < headerH + 6) {
+      section.scrollTo({ top: Math.max(0, section.scrollTop + r.top - headerH - 8), behavior: 'smooth' })
+    }
   }
 
   private focusTarget(screen: MenuScreen): HTMLElement | null {
@@ -1212,6 +1289,12 @@ export class MainMenu {
     const active = document.activeElement instanceof HTMLElement ? document.activeElement : null
 
     if (e.key === 'Escape') {
+      if (this.screen === 'play' && this.endlessPickerOpen) {
+        e.preventDefault()
+        this.setEndlessPickerOpen(false)
+        this.root.querySelector<HTMLElement>('#play-endless')?.focus({ preventScroll: true })
+        return
+      }
       if (this.screen !== 'home') {
         e.preventDefault()
         this.goHome()
@@ -1842,8 +1925,10 @@ export class MainMenu {
     pauseBackgroundModelLoading()
     const race = launch?.race
     const tt = launch?.timeTrial
+    const endlessEnvId = launch?.endless?.envId
 
-    const env = getEnvironment(tt ? tt.envId : race ? race.envId : resolveInitialEnvironmentId())
+    const env = getEnvironment(tt ? tt.envId : race ? race.envId : (endlessEnvId ?? resolveInitialEnvironmentId()))
+    if (endlessEnvId) rememberEnvironment(endlessEnvId)
     const title = this.q<HTMLElement>('#mm-loading-title')
     const sub = this.q<HTMLElement>('#mm-loading-sub')
     const fill = this.q<HTMLElement>('#mm-loading-fill')
