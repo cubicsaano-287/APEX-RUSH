@@ -150,6 +150,20 @@ html, body {
     rgba(5, 9, 13, 0) 100%);
 }
 
+/* Freebuff community listing card: 16:10 (1280 x 800). Same scene as the
+   landscape cover; the title scales with the width and sits a little lower. */
+.cover.wide .title { --title-size: 190px; --pad-x: 60px; --pad-y: 38px; --shift: 0.38em; }
+.cover.wide > img { object-position: 50% 100%; }
+.cover.wide .shade-top {
+  background: linear-gradient(180deg,
+    rgba(5, 9, 13, 0.97) 0%,
+    rgba(5, 9, 13, 0.96) 28%,
+    rgba(5, 9, 13, 0.86) 38%,
+    rgba(5, 9, 13, 0.52) 50%,
+    rgba(5, 9, 13, 0.18) 66%,
+    rgba(5, 9, 13, 0) 100%);
+}
+
 .cover.portrait .title { --title-size: 225px; --pad-x: 46px; --pad-y: 58px; --shift: 0.34em; }
 .cover.portrait .shade-top {
   height: 40%;
