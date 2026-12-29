@@ -46,6 +46,11 @@ export interface OnlinePanelContext {
   mode?: 'timetrial' | 'standalone'
   /** Circuit list for the standalone picker. Defaults to all game circuits. */
   circuits?: ReadonlyArray<{ id: string; name: string; short: string }>
+  /**
+   * Main-menu hub layout: the screen owns the circuit tabs, so the inner
+   * circuit picker, season banner, benchmark strip and long foot note hide.
+   */
+  compactHub?: boolean
 }
 
 type Tab = 'circuit' | 'global'
@@ -101,6 +106,20 @@ export class OnlinePanel {
     this.stale = false
     this.standaloneCircuitId = null
     host.addEventListener('click', this.onClick)
+    this.showCached()
+    this.render()
+    void this.load(false)
+  }
+
+  /** Show a circuit from outside the panel (main-menu hub circuit tabs). */
+  setStandaloneCircuit(circuitId: string): void {
+    if (!this.ctx || !this.isStandalone()) return
+    const list = this.ctx.circuits && this.ctx.circuits.length > 0 ? this.ctx.circuits : CIRCUITS
+    if (!list.some((c) => c.id === circuitId)) return
+    if (this.standaloneCircuitId === circuitId) return
+    this.standaloneCircuitId = circuitId
+    this.notice = ''
+    this.noticeTone = 'info'
     this.showCached()
     this.render()
     void this.load(false)
@@ -319,6 +338,7 @@ export class OnlinePanel {
   }
 
   private seasonBanner(): string {
+    if (this.isStandalone() && this.ctx?.compactHub) return ''
     const status = getSeasonStatus(Date.now())
     const week = status.current ?? status.next
     const circuit = week ? getCircuit(week.circuitId) : undefined
@@ -350,7 +370,7 @@ export class OnlinePanel {
   }
 
   private circuitPicker(): string {
-    if (!this.isStandalone()) return ''
+    if (!this.isStandalone() || this.ctx?.compactHub) return ''
     const ctx = this.ctx
     if (!ctx) return ''
     const list = ctx.circuits && ctx.circuits.length > 0 ? ctx.circuits : CIRCUITS
@@ -606,7 +626,7 @@ export class OnlinePanel {
             <span class="tt-online-wr-holder">BENCHMARK LAP BY THE GAME AI · NOT A PLAYER RECORD</span>
           </div>`
         : `<div class="tt-online-wr is-empty"><span class="tt-online-wr-flag">WORLD RECORD</span><b class="tt-online-wr-time">—</b><span class="tt-online-wr-holder">NO VERIFIED LAP YET · SET THE FIRST RECORD</span></div>`
-    const benchStrip = benchmarkStripHtml(circuitId, { onlineWr })
+    const benchStrip = this.isStandalone() && this.ctx?.compactHub ? '' : benchmarkStripHtml(circuitId, { onlineWr })
 
     const filters = `
       <div class="tt-online-filters">
@@ -674,7 +694,7 @@ export class OnlinePanel {
       </div>
       ${body}
       ${personal}
-      <p class="tt-online-foot">Rankings list verified laps only. Every upload is checked on the server: circuit and car must exist, the ghost must complete the lap at a possible speed, and suspicious laps are flagged and hidden from public boards. Guest identity: no password or email needed.</p>`
+      <p class="tt-online-foot">${this.isStandalone() && this.ctx?.compactHub ? 'Verified laps only. Every upload is checked on the server; suspicious laps are flagged and hidden. Guest identity: no password or email needed.' : 'Rankings list verified laps only. Every upload is checked on the server: circuit and car must exist, the ghost must complete the lap at a possible speed, and suspicious laps are flagged and hidden from public boards. Guest identity: no password or email needed.'}</p>`
   }
 
   private filterLabel(): string {
@@ -761,10 +781,11 @@ export class OnlinePanel {
     if (!host.isConnected) return
     const circuitId = this.activeCircuitId()
     const isCircuit = this.tab === 'circuit'
+    const compact = isCircuit && this.isStandalone() && !!this.ctx?.compactHub
     host.innerHTML = `
       <div class="tt-online-head">
         <div>
-          <div class="tt-section-kicker">04 · ${isCircuit ? 'ONLINE RANKINGS' : 'GLOBAL STANDINGS'}</div>
+          <div class="tt-section-kicker">${compact ? 'ONLINE RANKINGS' : `04 · ${isCircuit ? 'ONLINE RANKINGS' : 'GLOBAL STANDINGS'}`}</div>
           <h2 class="tt-section-title">${isCircuit ? 'WORLD LEADERBOARD' : 'GLOBAL DRIVERS'}</h2>
         </div>
         <div class="tt-online-tabs" role="tablist" aria-label="Leaderboard view">

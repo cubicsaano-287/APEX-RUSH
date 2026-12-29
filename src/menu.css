@@ -1381,9 +1381,75 @@
 
 /* ----------------------------------------------------------- leaderboards */
 
+.mm-lb-tabs {
+  display: flex;
+  gap: 6px;
+  margin: 2px 0 12px;
+  padding-bottom: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.mm-lb-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.mm-lb-tab {
+  flex: 1 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border: 1px solid var(--mm-line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--mm-muted);
+  font-family: var(--mm-display);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color 0.15s,
+    border-color 0.15s,
+    background 0.15s;
+}
+
+.mm-lb-tab::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--env-accent);
+  opacity: 0.7;
+}
+
+.mm-lb-tab:hover,
+.mm-lb-tab:focus-visible {
+  color: var(--mm-text);
+  border-color: rgba(244, 239, 228, 0.3);
+}
+
+.mm-lb-tab.is-on {
+  color: var(--mm-text);
+  border-color: var(--env-accent);
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 0 18px -7px var(--env-accent);
+}
+
+.mm-lb-tab.is-on::before {
+  opacity: 1;
+}
+
 .mm-leaderboard {
   padding: 8px 0 6px;
   overflow: hidden;
+}
+
+.mm-online-board {
+  margin-top: 12px;
 }
 
 .mm-lb-row {

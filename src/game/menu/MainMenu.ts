@@ -194,6 +194,8 @@ export class MainMenu {
   private garageFilter: VehicleFilter = 'all'
   private garageTab: GarageTab = 'details'
   private garageViewId = ''
+  /** Circuit shown on the LEADERBOARDS screen (one circuit per tab). */
+  private leaderboardCircuitId: string = ENVIRONMENT_LIST[0]?.id ?? 'coastal'
   private busy = false
   private active = true
   private careerOpen = false
@@ -698,18 +700,24 @@ export class MainMenu {
               <div>
                 <p class="mm-eyebrow">SEASON 1 · ONLINE TIME ATTACK</p>
                 <h2 class="mm-title">LEADERBOARDS</h2>
-                <p class="mm-sub">World rankings, world records and rival ghosts. Pick a board, save a rival ghost, then race it in Time Trial.</p>
+                <p class="mm-sub">Pick a circuit, check its benchmark targets and race for a medal.</p>
               </div>
             </div>
-            <div class="mm-panel mm-leaderboard mm-online-board">
-              <div id="mm-online-host" data-mm-online="leaderboards"></div>
+            <div class="mm-lb-tabs" role="tablist" aria-label="Choose circuit">
+              ${ENVIRONMENT_LIST.map(
+                (env) =>
+                  `<button type="button" class="mm-lb-tab" role="tab" aria-selected="false" data-lb-circuit="${env.id}" style="--env-accent:${env.accentCss}">${env.name}</button>`,
+              ).join('')}
             </div>
             <div class="mm-panel mm-leaderboard">
               <div class="mm-lb-head" aria-hidden="true">
-                <span>#</span><span>VENUE · WORLD RECORD</span><span>YOUR BEST</span><span>STATUS</span>
+                <span>#</span><span>VENUE · WORLD RECORD · BENCHMARK TARGETS</span><span>YOUR BEST</span><span>STATUS</span>
               </div>
               <ol class="mm-lb-list" id="lb-rows"></ol>
-              <p class="mm-lb-foot">Your personal bests are saved on this device. World records come from the Season 1 online leaderboards. Rival ghosts chosen above are used when you start a Time Trial with that circuit.</p>
+              <p class="mm-lb-foot">Your personal best is saved on this device. The world record comes from the Season 1 online leaderboard. Rival ghosts chosen below are used when you start a Time Trial on this circuit.</p>
+            </div>
+            <div class="mm-panel mm-leaderboard mm-online-board">
+              <div id="mm-online-host" data-mm-online="leaderboards"></div>
             </div>
           </div>
         </section>
@@ -935,6 +943,18 @@ export class MainMenu {
           this.refreshSettings()
         },
       })
+      return
+    }
+
+    const lbCircuit = target.closest<HTMLElement>('[data-lb-circuit]')
+    if (lbCircuit) {
+      const id = lbCircuit.dataset.lbCircuit
+      if (id && id !== this.leaderboardCircuitId && ENVIRONMENT_LIST.some((e) => e.id === id)) {
+        this.leaderboardCircuitId = id
+        this.cue('click')
+        this.renderLeaderboards()
+        this.onlineBoard.setStandaloneCircuit(id)
+      }
       return
     }
 
@@ -1708,14 +1728,17 @@ export class MainMenu {
     const host = this.root.querySelector<HTMLElement>('#mm-online-host')
     if (!host) return
     this.onlineBoard.mount(host, {
-      getCircuitId: () => ENVIRONMENT_LIST[0]?.id ?? 'coastal',
+      getCircuitId: () => this.leaderboardCircuitId,
       getCircuitShortName: (id) => getEnvironment(id)?.short ?? id.toUpperCase(),
       onBoardUpdated: () => this.renderLeaderboards(),
       onRivalChanged: () => this.renderLeaderboards(),
       cue: (sound) => this.cue(sound as UiSound),
       mode: 'standalone',
+      compactHub: true,
       circuits: ENVIRONMENT_LIST.map((env) => ({ id: env.id, name: env.name, short: env.short })),
     })
+    // Keep the open circuit tab after leaving and returning to this screen.
+    this.onlineBoard.setStandaloneCircuit(this.leaderboardCircuitId)
   }
 
   private renderLeaderboards(): void {
@@ -1728,28 +1751,39 @@ export class MainMenu {
     )
     const best = times.length > 0 ? Math.min(...times) : null
     const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-    list.innerHTML = ENVIRONMENT_LIST.map((env, i) => {
-      const t = save.bestLaps[env.id]
-      const isTop = t !== undefined && t === best
-      const wr = worldRecords[env.id]
-      const benchWr = getBenchmarkWrMs(env.id)
-      const wrLine = wr
-        ? `WORLD RECORD ${formatLap(wr.lapMs)} · ${esc(wr.playerName)} · ${esc(wr.vehicleName)}`
-        : `NO ONLINE WORLD RECORD YET · BENCHMARK WR ${benchWr !== null ? formatLap(benchWr) : '—'} · APEX AI`
-      const onlineWr = wr ? { lapMs: wr.lapMs, playerName: wr.playerName } : null
-      return `
-        <li class="mm-lb-row${isTop ? ' is-top' : ''}" style="--env-accent:${env.accentCss}" data-venue="${esc(env.id)}">
-          <span class="mm-lb-rank">${String(i + 1).padStart(2, '0')}</span>
-          <span class="mm-lb-env">
-            <strong>${esc(env.name)}</strong>
-            <em class="mm-lb-wr${wr ? '' : ' is-empty'}">${wrLine}</em>
-            <span class="mm-lb-bench" data-bench-venue="${esc(env.id)}">${benchmarkChipsHtml(env.id, { lapMs: t ?? null, onlineWr })}</span>
-            ${t !== undefined ? `<span class="mm-lb-medal">${benchmarkResultHtml(env.id, t, onlineWr)}</span>` : ''}
-          </span>
-          <span class="mm-lb-time${t === undefined ? ' is-empty' : ''}">${t === undefined ? 'NO TIME' : formatLap(t)}</span>
-          <span class="mm-lb-status">${t === undefined ? '—' : 'PERSONAL BEST'}</span>
-        </li>`
-    }).join('')
+    for (const btn of Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-lb-circuit]'))) {
+      const on = btn.dataset.lbCircuit === this.leaderboardCircuitId
+      btn.classList.toggle('is-on', on)
+      btn.setAttribute('aria-selected', String(on))
+      btn.tabIndex = on ? 0 : -1
+    }
+    // One circuit per tab: only the selected venue is shown.
+    const env = ENVIRONMENT_LIST.find((e) => e.id === this.leaderboardCircuitId) ?? ENVIRONMENT_LIST[0]
+    if (!env) {
+      list.innerHTML = ''
+      return
+    }
+    const i = ENVIRONMENT_LIST.indexOf(env)
+    const t = save.bestLaps[env.id]
+    const isTop = t !== undefined && t === best
+    const wr = worldRecords[env.id]
+    const benchWr = getBenchmarkWrMs(env.id)
+    const wrLine = wr
+      ? `WORLD RECORD ${formatLap(wr.lapMs)} · ${esc(wr.playerName)} · ${esc(wr.vehicleName)}`
+      : `NO ONLINE WORLD RECORD YET · BENCHMARK WR ${benchWr !== null ? formatLap(benchWr) : '—'} · APEX AI`
+    const onlineWr = wr ? { lapMs: wr.lapMs, playerName: wr.playerName } : null
+    list.innerHTML = `
+      <li class="mm-lb-row${isTop ? ' is-top' : ''}" style="--env-accent:${env.accentCss}" data-venue="${esc(env.id)}">
+        <span class="mm-lb-rank">${String(i + 1).padStart(2, '0')}</span>
+        <span class="mm-lb-env">
+          <strong>${esc(env.name)}</strong>
+          <em class="mm-lb-wr${wr ? '' : ' is-empty'}">${wrLine}</em>
+          <span class="mm-lb-bench" data-bench-venue="${esc(env.id)}">${benchmarkChipsHtml(env.id, { lapMs: t ?? null, onlineWr })}</span>
+          ${t !== undefined ? `<span class="mm-lb-medal">${benchmarkResultHtml(env.id, t, onlineWr)}</span>` : ''}
+        </span>
+        <span class="mm-lb-time${t === undefined ? ' is-empty' : ''}">${t === undefined ? 'NO TIME' : formatLap(t)}</span>
+        <span class="mm-lb-status">${t === undefined ? '—' : 'PERSONAL BEST'}</span>
+      </li>`
   }
 
   private renderAudio(settings: AudioSettings): void {
